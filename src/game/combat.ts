@@ -2862,13 +2862,6 @@ export class Combat {
     ctx.save();
     ctx.translate(this.px, this.py);
     ctx.rotate(this.aim);
-    if (this.mechId === "storm" && this.stormCoil > 0) {
-      ctx.strokeStyle = `rgba(143,208,255,${0.35 + 0.4 * (this.stormCoil / this.stormCoilMax)})`;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(0, 0, 22, 0, Math.PI * 2 * (this.stormCoil / this.stormCoilMax));
-      ctx.stroke();
-    }
     if (this.mechId === "kite" && this.kiteBufferReady) {
       ctx.strokeStyle = this.kiteFast ? "rgba(255,90,138,0.85)" : "rgba(255,90,138,0.35)";
       ctx.lineWidth = 1.5;
@@ -2944,6 +2937,7 @@ export class Combat {
       ctx.globalAlpha = 1;
     }
     this.drawZones(ctx);
+    this.drawStormCoil(ctx);
     if (this.lure.t > 0) {
       const g = glowSprite("#ffb347", true);
       const pr = 12 + Math.sin(this.time * 12) * 2;
@@ -3125,6 +3119,38 @@ export class Combat {
       }
       ctx.globalAlpha = 1;
     }
+  }
+
+  /** Capacitor hoop, drawn over the Static Net so the buffer stays readable. */
+  private drawStormCoil(ctx: CanvasRenderingContext2D) {
+    if (this.mechId !== "storm" || this.stormCoilMax <= 0 || this.stormCoil <= 0) return;
+    const frac = Math.max(0, Math.min(1, this.stormCoil / this.stormCoilMax));
+    const r = 34;
+    const accent = "255, 58, 122";
+    ctx.save();
+    ctx.translate(this.px, this.py);
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(8, 10, 16, 0.62)";
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(${accent}, 0.28)`;
+    ctx.lineWidth = 1.75;
+    ctx.stroke();
+    const start = -Math.PI / 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, start, start + Math.PI * 2 * frac);
+    ctx.strokeStyle = "rgba(8, 6, 12, 0.92)";
+    ctx.lineWidth = 6.5;
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(${accent}, 0.98)`;
+    ctx.lineWidth = 3.75;
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(255, 246, 250, 0.95)";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.restore();
   }
 
   private drawZones(ctx: CanvasRenderingContext2D) {
