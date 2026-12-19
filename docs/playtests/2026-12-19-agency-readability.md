@@ -60,5 +60,7 @@ Run on this branch, Windows, Node 26:
 | `npm run playtest:autopilot` | exit 1: First Sortie mean 86% (bar 80%); Elite lost by autopilot |
 
 ## Not verified
+- Sortie: the sim says the autopilot dies in Sector 1, but in the real game it was still alive at ~100 s
+  (106/124). "Autopilot loses Sortie" is shown in the sim only; the sim's autopilot is likely harsher than reality.
 - No human has played this build; careful-player feel in the real game is unmeasured.
 - React #418 hydration warning still present (pre-existing).
