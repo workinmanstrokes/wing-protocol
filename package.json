@@ -25,6 +25,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "build:pwa": "BUILD_TARGET=capacitor vite build --base ${PWA_BASE:-/} && node scripts/gen-sw.mjs dist/client wingprotocol",
+    "playtest:autopilot": "node scripts/autopilot-playtest.mjs",
     "test:smoke": "node scripts/meta-smoke.mjs",
     "portal:build": "BUILD_TARGET=capacitor VITE_PORTAL=1 vite build --base ./ && node scripts/build-portal.mjs all --zip /workspace/out",
     "portal:smoke": "node scripts/portal-smoke.mjs",

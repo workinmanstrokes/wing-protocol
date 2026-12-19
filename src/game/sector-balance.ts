@@ -20,6 +20,9 @@ export const TRASH_STATS: Record<TrashKind, [number, number, number, number, num
 /** Sector 1 never has more than this many non-boss hulls, surge included. */
 export const SECTOR1_CAP = 12;
 
+/** Seconds for the sector-1 field cap to ramp from 5 to SECTOR1_CAP. */
+export const SECTOR1_RAMP_S = 50;
+
 /**
  * How many non-boss hulls may be alive at once.
  * Sector 1 ramps from 5 to a hard 12. The surge flag does not raise it, and
@@ -28,7 +31,8 @@ export const SECTOR1_CAP = 12;
  */
 export function aliveCap(sector: number, time: number, _surging = false): number {
   if (sector > 0) return 96;
-  const u = Math.min(1, Math.max(0, time / 100));
+  // Reaches the full sector-1 field by ~50 s so the first minute has real pressure.
+  const u = Math.min(1, Math.max(0, time / SECTOR1_RAMP_S));
   const s = u * u * (3 - 2 * u);
   return Math.min(SECTOR1_CAP, Math.round(5 + s * 7));
 }

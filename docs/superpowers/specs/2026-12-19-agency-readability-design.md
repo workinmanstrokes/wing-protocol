@@ -16,6 +16,9 @@ and enemy bullets are dim and tiny, contradicting docs/tester-submission.md.
 - First Sortie: autopilot mean end hull <= 50%.
 - Sector 1 sortie: autopilot clear rate <= 25%; careful pilot clear rate stays >= 75% for every suit (existing test).
 - Elite boss not killable by auto-fire alone (play-test bot loses or times out).
+- Amended 2026-12-19 (user): in the real game First Sortie only needs to leave the autopilot
+  "clearly hurt": mean end hull <= 80% over 3 runs (`npm run playtest:autopilot`). The sim keeps
+  the <= 50% target; the gap is healing the sim does not model (hull drops, Siphon Coil, perks).
 
 ## Levers (builder's call on exact numbers)
 Lower passive hull regen; wave pressure (alive count rises and falls instead of a flat cap);

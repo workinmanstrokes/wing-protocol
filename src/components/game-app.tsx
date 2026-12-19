@@ -835,7 +835,7 @@ function Results({
           : []),
       ];
   return (
-    <div className="flex h-full min-h-0 flex-col bg-bg" data-testid="results">
+    <div className="flex h-full min-h-0 flex-col bg-bg" data-testid="results" data-survived={result.survived ? "1" : "0"}>
       <div className="flex min-h-0 flex-1 flex-col landscape:flex-row">
         <div className="relative h-[38vh] min-h-48 shrink-0 overflow-hidden border-b border-border bg-surface landscape:h-auto landscape:w-[42%] landscape:border-b-0 landscape:border-r">
           <MechPortrait id={mech.id} className="h-full w-full" />

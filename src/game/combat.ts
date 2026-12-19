@@ -2170,7 +2170,7 @@ export class Combat {
     const vamp = this.perks.vampire ?? 0;
     if (vamp > 0) {
       const k = this.evo.has("bloodline") ? 2 : 1;
-      this.hp = Math.min(this.maxHp, this.hp + 1.6 * vamp * k * (m.boss ? 6 : 1));
+      this.hp = Math.min(this.maxHp, this.hp + 1.0 * vamp * k * (m.boss ? 6 : 1));
       if (k === 2 && Math.random() < 0.06) this.drop("hp", m.x, m.y + 8, 10);
     }
     if (explode > 0) this.novaQueue.push(m.x, m.y, dmg * 0.6, explode);
@@ -2230,7 +2230,7 @@ export class Combat {
   private dropFrom(m: Mob) {
     const salvage = this.perks.salvage ?? 0;
     this.drop("xp", m.x, m.y, m.xp);
-    if (Math.random() < 0.04) this.drop("hp", m.x + 8, m.y, 18);
+    if (Math.random() < 0.025) this.drop("hp", m.x + 8, m.y, 18);
     if (Math.random() < 0.03 + 0.015 * salvage) {
       this.drop("credit", m.x - 8, m.y, 8 + Math.floor(Math.random() * 12) + 3 * salvage);
     }
