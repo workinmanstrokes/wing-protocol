@@ -95,3 +95,12 @@ test("threat marks never land on the squad buttons", async () => {
     }
   }
 });
+
+test("ships grow ~15% on desktop", async () => {
+  const { shipScale } = await import("./hud-layout.ts");
+  assert.equal(shipScale(390), 1);
+  assert.equal(shipScale(767), 1);
+  assert.equal(shipScale(1366), 1.15);
+  const mid = shipScale(900);
+  assert.ok(mid > 1 && mid < 1.15, `mid ${mid}`);
+});

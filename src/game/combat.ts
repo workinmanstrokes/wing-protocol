@@ -17,7 +17,8 @@ import {
 } from "./abilities";
 import { mechArtVersion } from "./mech-art";
 import { PACE_EVENTS, paceMultiplier, sectorLayout, type ObstacleKind } from "./levels";
-import { clampThreatMark, minimapCenter, readoutBand } from "./hud-layout";
+import { clampThreatMark, minimapCenter, readoutBand, shipScale } from "./hud-layout";
+import { SECTOR_FLOORS, THREAT } from "./palette";
 import {
   aliveCap,
   baseSpawnInterval,
@@ -58,10 +59,10 @@ function rimDisc(color: string) {
     ctx.beginPath();
     ctx.arc(0, 0, 24, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.globalAlpha = 0.3;
-    ctx.fillStyle = color;
+    ctx.globalAlpha = 0.45;
+    ctx.fillStyle = THREAT.enemyBody;
     ctx.beginPath();
-    ctx.arc(0, 0, 20, 0, Math.PI * 2);
+    ctx.arc(0, 0, 22, 0, Math.PI * 2);
     ctx.fill();
   });
 }
@@ -169,12 +170,12 @@ type Hazard = { alive: boolean; x: number; y: number; r: number; t: number; max:
 type Uplink = { active: boolean; x: number; y: number; r: number; progress: number; need: number; timeLeft: number };
 
 export const SECTORS = [
-  { name: "SECTOR 1 · OUTER YARD", floor: "#14151a", grid: "94,200,232", hazard: 0, gradeTint: "rgba(70,140,170,0.18)",
-    tex: { base: "#15171c", panel: "#262a33", line: "#0b0c0f", accent: "#5ec8e8", seed: 11 } },
-  { name: "SECTOR 2 · ION STORM", floor: "#141822", grid: "143,208,255", hazard: 2.0, gradeTint: "rgba(90,120,220,0.22)",
-    tex: { base: "#131826", panel: "#243049", line: "#090c14", accent: "#8fd0ff", seed: 23 } },
-  { name: "SECTOR 3 · REACTOR CORE", floor: "#1c1414", grid: "232,120,90", hazard: 1.5, gradeTint: "rgba(220,90,50,0.22)",
-    tex: { base: "#1c1412", panel: "#3a2420", line: "#0e0807", accent: "#ff7a4a", seed: 37 } },
+  { name: "SECTOR 1 · OUTER YARD", floor: SECTOR_FLOORS[0]!, grid: "94,200,232", hazard: 0, gradeTint: "rgba(70,140,170,0.18)",
+    tex: { base: SECTOR_FLOORS[0]!, panel: "#1f222a", line: "#0b0c0f", accent: "#5ec8e8", seed: 11 } },
+  { name: "SECTOR 2 · ION STORM", floor: SECTOR_FLOORS[1]!, grid: "143,208,255", hazard: 2.0, gradeTint: "rgba(90,120,220,0.22)",
+    tex: { base: SECTOR_FLOORS[1]!, panel: "#1d273c", line: "#090c14", accent: "#8fd0ff", seed: 23 } },
+  { name: "SECTOR 3 · REACTOR CORE", floor: SECTOR_FLOORS[2]!, grid: "232,120,90", hazard: 1.5, gradeTint: "rgba(220,90,50,0.22)",
+    tex: { base: SECTOR_FLOORS[2]!, panel: "#301e1a", line: "#0e0807", accent: "#ff7a4a", seed: 37 } },
 ] as const;
 const SECTOR_LEN = 100;
 /** Tight raster boxes per enemy sprite: smaller boxes = less overdraw on phones. */
@@ -519,6 +520,8 @@ export class Combat {
   private wings: Wing[] = [];
   /** Interpolation factor of the frame being drawn (0..1 between sim steps). */
   private renderT = 1;
+  /** Ship sprite scale for this frame (hud-layout shipScale). */
+  private shipSc = 1;
   private zones: Zone[] = pool(24, () => ({
     alive: false, kind: "net", x: 0, y: 0, x2: 0, y2: 0, r: 40, t: 0, tick: 0, dmg: 0, color: "#fff", arm: 0,
   }));
@@ -2585,6 +2588,7 @@ export class Combat {
     const ctx = this.ctx;
     const w = this.canvas.clientWidth;
     const h = this.canvas.clientHeight;
+    this.shipSc = shipScale(w);
     const prof = PROFILES[this.quality];
     let sx = 0;
     let sy = 0;
@@ -2680,7 +2684,7 @@ export class Combat {
         ctx.stroke();
         if (bl) bl.light(m.x, m.y, m.r + 20, "#8fd0ff", 0.3);
       }
-      const sc = (m.boss ? (m.kind === "warden" ? 1.5 : 1.35) : m.kind === "crawler" ? 1.15 : 1) * (m.elite ? 1.25 : 1);
+      const sc = (m.boss ? (m.kind === "warden" ? 1.5 : 1.35) : m.kind === "crawler" ? 1.15 : 1) * (m.elite ? 1.25 : 1) * this.shipSc;
       const ang = Math.atan2(this.py - m.y, this.px - m.x);
       const rim = enemyRim(m.kind);
       const disc = rimDisc(rim);
@@ -2733,18 +2737,21 @@ export class Combat {
         ctx.stroke();
         ctx.globalAlpha = 1;
       }
-      const g = glowSprite(b.color, true);
+      const g = glowSprite(b.friendly ? b.color : THREAT.shotGlow, true);
       // enemy shots never shrink or lose their outline in a crowd: that is when they matter most
-      const r = b.r * (b.friendly ? 2.4 * (this.crowd ? 0.82 : 1) : 3);
+      const r = b.r * (b.friendly ? 2.4 * (this.crowd ? 0.82 : 1) : THREAT.shotDrawMul);
       ctx.drawImage(g.c, b.x - r, b.y - r, r * 2, r * 2);
       if (!b.friendly) {
-        ctx.strokeStyle = "rgba(20,0,0,0.6)";
-        ctx.lineWidth = 1.2;
+        // solid white core the size of the hitbox, ringed in magenta, so the dodge read is exact
+        ctx.fillStyle = THREAT.shotCore;
+        ctx.strokeStyle = THREAT.shotGlow;
+        ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(b.x, b.y, b.r + 1, 0, Math.PI * 2);
+        ctx.arc(b.x, b.y, b.r * THREAT.shotCoreMul, 0, Math.PI * 2);
+        ctx.fill();
         ctx.stroke();
       }
-      if (bl && !this.crowd) bl.light(b.x, b.y, b.r * (b.friendly ? 4.5 : 6), b.color, b.friendly ? 0.35 : 0.8);
+      if (bl && !this.crowd) bl.light(b.x, b.y, b.r * (b.friendly ? 4.5 : 6), b.friendly ? b.color : THREAT.shotGlow, b.friendly ? 0.35 : 0.8);
     }
     for (const r of this.rings) {
       if (!r.alive) continue;
@@ -2879,7 +2886,8 @@ export class Combat {
     if (this.invuln > 0) ctx.globalAlpha = 0.55 + Math.sin(this.time * 30) * 0.2;
     // cached sprite (rasterised once at 2x; the key changes when the mech art finishes loading)
     const mechSpr = cachedSprite(`mech:${this.mechId}:${mechArtVersion()}`, 104, (c) => drawMechTop(c, this.mechId, 0));
-    ctx.drawImage(mechSpr.c, -mechSpr.half, -mechSpr.half, mechSpr.half * 2, mechSpr.half * 2);
+    const ms = mechSpr.half * this.shipSc;
+    ctx.drawImage(mechSpr.c, -ms, -ms, ms * 2, ms * 2);
     ctx.restore();
     ctx.globalAlpha = 1;
     // True hitbox: enemy shots only hurt inside this small ring (build sheet: visible hitbox).
@@ -3077,7 +3085,7 @@ export class Combat {
       }
       ctx.restore();
     }
-    const size = mechSpr.half * 2 * 0.5;
+    const size = mechSpr.half * 2 * 0.5 * this.shipSc;
     const glow = glowSprite(cyan, true);
     for (const w of this.wings) {
       const wx = w.prevX + (w.x - w.prevX) * t;

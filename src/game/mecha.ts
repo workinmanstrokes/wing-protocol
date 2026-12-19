@@ -417,8 +417,8 @@ export function drawMechaEnemy(ctx: CanvasRenderingContext2D, kind: string): boo
   switch (kind) {
     case "drone": {
       // spherical scout pod with stub fins and a ring sensor
-      both(ctx, [[-8, -4], [-14, -9], [-12, -3]], "#d2b48a", 1.4);
-      ctx.fillStyle = "#e4c8a4";
+      both(ctx, [[-8, -4], [-14, -9], [-12, -3]], "#e0784a", 1.4);
+      ctx.fillStyle = "#f08a5a";
       ctx.strokeStyle = INK;
       ctx.lineWidth = 1.8;
       ctx.beginPath();
@@ -426,7 +426,7 @@ export function drawMechaEnemy(ctx: CanvasRenderingContext2D, kind: string): boo
       ctx.fill();
       ctx.save();
       ctx.clip();
-      ctx.fillStyle = "#8a6848";
+      ctx.fillStyle = "#9a3a24";
       ctx.fillRect(-8, 1.5, 16, 8);
       ctx.restore();
       ctx.stroke();

@@ -157,3 +157,10 @@ export function clampThreatMark(sx: number, sy: number, w: number, h: number): {
   }
   return p;
 }
+
+/** Ship sprite scale by viewport width: 1 on phones, easing to 1.15 on desktop (>= 1024 px). */
+export function shipScale(viewportW: number): number {
+  if (viewportW < 768) return 1;
+  if (viewportW >= 1024) return 1.15;
+  return 1 + 0.15 * ((viewportW - 768) / (1024 - 768));
+}
