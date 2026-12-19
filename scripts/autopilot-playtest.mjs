@@ -6,6 +6,7 @@
 //   VITE_AUTH_ENABLED=false npx vite dev --host 127.0.0.1 --port 8090 --strictPort
 //   node scripts/autopilot-playtest.mjs --url http://127.0.0.1:8090/ --modes first,sortie,elite
 import { chromium } from "playwright";
+import { verdict } from "./autopilot-verdict.mjs";
 
 const arg = (name, def) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -16,7 +17,8 @@ url.searchParams.set("debug", "1");
 const modes = arg("modes", "first,sortie,elite").split(",");
 const capS = Number(arg("cap", "100"));
 const firstRuns = Number(arg("first-runs", "3"));
-const FIRST_MAX_END_FRAC = 0.8;
+// Elite lasts 150 s of game time and perk screens pause it: run until its result, up to this much game time.
+const ELITE_GAME_CAP_S = 180;
 
 const DIRS = [["KeyW"], ["KeyW", "KeyD"], ["KeyD"], ["KeyS", "KeyD"], ["KeyS"], ["KeyS", "KeyA"], ["KeyA"], ["KeyW", "KeyA"]];
 const visible = (loc) => loc.isVisible().catch(() => false);
@@ -35,11 +37,17 @@ for (const mode of queue) {
   if (mode === "elite") await page.locator('[data-boss="titan"]').click();
   await page.locator('[data-testid="deploy"]').click();
   await page.locator('[data-testid="combat"]').waitFor({ timeout: 60000 });
+  if (!(await page.evaluate(() => typeof window.__controlsTest?.state === "function"))) {
+    console.error("window.__controlsTest is missing: run against the dev server (or a build with ?debug).");
+    await browser.close();
+    process.exit(2);
+  }
+  const wallCapMs = (mode === "elite" ? ELITE_GAME_CAP_S * 2 : capS) * 1000;
   let i = 0;
   let minHp = Infinity;
   let last = null;
   const t0 = Date.now();
-  while (Date.now() - t0 < capS * 1000) {
+  while (Date.now() - t0 < wallCapMs) {
     await page.evaluate((k) => window.__controlsTest?.setKeys?.(k), DIRS[i++ % DIRS.length]);
     await page.waitForTimeout(500);
     const perk = page.locator("[data-perk]").first();
@@ -50,6 +58,7 @@ for (const mode of queue) {
       minHp = Math.min(minHp, s.hp);
     }
     if (await visible(page.locator('[data-testid="results"]'))) break;
+    if (mode === "elite" && last && last.time >= ELITE_GAME_CAP_S) break;
   }
   const results = page.locator('[data-testid="results"]');
   const ended = await visible(results);
@@ -74,15 +83,8 @@ for (const mode of queue) {
 await browser.close();
 
 console.log(JSON.stringify(rows, null, 1));
-const fails = [];
-const firsts = rows.filter((r) => r.mode === "first" && r.maxHp);
-if (firsts.length) {
-  const mean = firsts.reduce((s, r) => s + (r.endHp ?? 0) / r.maxHp, 0) / firsts.length;
-  console.log(`first sortie: mean end hull ${(100 * mean).toFixed(0)}% over ${firsts.length} run(s)`);
-  if (mean > FIRST_MAX_END_FRAC) fails.push(`first sortie: autopilot mean end hull ${(100 * mean).toFixed(0)}% (> ${100 * FIRST_MAX_END_FRAC}%)`);
-}
-const elite = rows.find((r) => r.mode === "elite");
-if (elite?.won) fails.push("elite: autopilot beat the boss without aiming");
+const { fails, notes } = verdict(rows);
+for (const n of notes) console.log(n);
 if (fails.length) {
   console.error(fails.join("\n"));
   process.exit(1);

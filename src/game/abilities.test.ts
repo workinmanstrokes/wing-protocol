@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MECHS } from "./data.ts";
+import { MECHS, MECH_MAP } from "./data.ts";
 import {
   ABILITY,
   aegisBlocks,
@@ -84,4 +84,15 @@ test("dust wake and ribbon segment math", () => {
   assert.equal(inWake(0, 0, 0, -200, 0, 78), false);
   assert.ok(distToSegment(0, 5, -20, 0, 20, 0) < 6);
   assert.ok(distToSegment(0, 40, -20, 0, 20, 0) > 30);
+});
+
+test("suit tooltips quote the live ability numbers", () => {
+  const pct = (x: number) => `${Math.round(x * 1000) / 10}%`;
+  const a = MECH_MAP.aether.passive.desc;
+  assert.ok(a.includes(`After ${ABILITY.aether.glideDelay}s`) && a.includes(`${pct(ABILITY.aether.glideFrac)} per second`), a);
+  const s = MECH_MAP.storm.skill.desc;
+  assert.ok(s.includes(`${Math.round((1 - ABILITY.storm.netDr) * 100)}% less damage`), s);
+  const k = MECH_MAP.kite.passive.desc;
+  assert.ok(k.includes(`incoming damage −${Math.round((1 - ABILITY.kite.slipDr) * 100)}%`), k);
+  assert.ok(k.includes(`cut by ${ABILITY.kite.buffer} more`) && k.includes(`every ${ABILITY.kite.bufferCd}s`), k);
 });

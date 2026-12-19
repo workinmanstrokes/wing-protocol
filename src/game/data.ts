@@ -24,7 +24,7 @@ export const MECHS: MechDef[] = [
     },
     passive: {
       name: "Glass Optics",
-      desc: "Weapon yield +12%. After 1.6s without a hit, hull repairs at 2.8% per second.",
+      desc: "Weapon yield +12%. After 3.2s without a hit, hull repairs at 2% per second.",
     },
     handling: { accel: 13, brake: 3.2 },
   },
@@ -125,7 +125,7 @@ export const MECHS: MechDef[] = [
     skill: {
       name: "Static Net",
       cooldown: 8,
-      desc: "Drops a wide field ahead. Hulls inside move at half speed for 4.4s. While that field is up you take 32% less damage, even after you step out of it.",
+      desc: "Drops a wide field ahead. Hulls inside move at half speed for 4.4s. While that field is up you take 40% less damage, even after you step out of it.",
     },
     passive: {
       name: "Capacitor",
@@ -241,7 +241,7 @@ export const MECHS: MechDef[] = [
     },
     passive: {
       name: "Slipstream",
-      desc: "While moving, fire interval −14% and incoming damage −36%. The first hit each few seconds is cut by 12 more. Stop, and both drop.",
+      desc: "While moving, fire interval −14% and incoming damage −30%. The first hit every 8s is cut by 10 more. Stop, and both drop.",
     },
     handling: { accel: 16, brake: 10 },
   },
