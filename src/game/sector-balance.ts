@@ -47,8 +47,9 @@ export function baseSpawnInterval(intensity: number, sector: number): number {
  */
 export function trashKind(sector: number, time: number, _progress: number, roll: number): TrashKind {
   if (sector <= 0) {
-    if (time < 32) return "drone";
-    if (time < 58) return roll < 0.2 ? "walker" : "drone";
+    if (time < 14) return "drone";
+    if (time < 32) return roll < 0.3 ? "walker" : "drone";
+    if (time < 58) return roll < 0.38 ? "walker" : "drone";
     if (time < 78) return roll < 0.08 ? "swarm" : roll < 0.32 ? "walker" : "drone";
     return roll < 0.1 ? "swarm" : roll < 0.16 ? "charger" : roll < 0.4 ? "walker" : "drone";
   }

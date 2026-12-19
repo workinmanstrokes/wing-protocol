@@ -15,7 +15,7 @@ export const MECHS: MechDef[] = [
     unlockCost: 0,
     color: "#e8eef2",
     accent: "#5ec8e8",
-    stats: { hp: 124, speed: 248, fireRate: 5.4, damage: 16, range: 520 },
+    stats: { hp: 124, speed: 248, fireRate: 5.4, damage: 16, range: 360 },
     weapon: "beam",
     skill: {
       name: "Needle Lance",
@@ -36,7 +36,7 @@ export const MECHS: MechDef[] = [
     unlockCost: 800,
     color: "#c4453a",
     accent: "#e8dcc8",
-    stats: { hp: 150, speed: 176, fireRate: 11, damage: 7, range: 430 },
+    stats: { hp: 150, speed: 176, fireRate: 11, damage: 7, range: 320 },
     weapon: "gatling",
     skill: {
       name: "Anchor Barrage",

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { aliveSpread, reportRoster, reportSuit, simulateCarefulRun } from "./balance-sim.ts";
-import { MECHS } from "./data.ts";
+import { MECHS, MECH_MAP } from "./data.ts";
+import { firstSortieConfig } from "./meta/modes.ts";
 
 test("sector 1 spawn pressure is capped and less swingy than the old budget", () => {
   const before = aliveSpread("legacy", 16);
@@ -74,4 +75,31 @@ test("first sortie length is honoured", () => {
   assert.equal(run.cleared, true);
   const long = simulateCarefulRun("dune", 997, "current", "current", { duration: 100 });
   assert.notDeepEqual(run, long);
+});
+
+test("autopilot loses sector 1", () => {
+  for (const m of MECHS) {
+    const r = reportSuit(m.id, "current", 12, { pilot: "autopilot" });
+    assert.ok(r.clearRate <= 0.25, `${m.id} autopilot clear ${r.clearRate}`);
+  }
+});
+
+const firstSortie = () => {
+  const fs = firstSortieConfig();
+  return { duration: fs.duration, spawnRate: fs.spawnRate };
+};
+
+test("autopilot ends first sortie badly hurt", () => {
+  for (const m of MECHS) {
+    const r = reportSuit(m.id, "current", 12, { pilot: "autopilot", ...firstSortie() });
+    const max = MECH_MAP[m.id].stats.hp;
+    assert.ok(r.meanEndHp <= 0.5 * max, `${m.id} autopilot first sortie end ${r.meanEndHp.toFixed(1)}/${max}`);
+  }
+});
+
+test("a careful pilot still wins first sortie", () => {
+  for (const m of MECHS) {
+    const r = reportSuit(m.id, "current", 12, firstSortie());
+    assert.ok(r.clearRate >= 0.9, `${m.id} careful first sortie clear ${r.clearRate}`);
+  }
 });

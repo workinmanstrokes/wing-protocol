@@ -77,7 +77,7 @@ export function firstSortieConfig(): RunConfig {
     sector: 0,
     scripted: false,
     intensity0: 0,
-    spawnRate: 0.9,
+    spawnRate: 1.45,
     rewardMult: 0.5,
   };
 }
