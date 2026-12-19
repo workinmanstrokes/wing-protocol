@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { aliveSpread, reportRoster, simulateCarefulRun } from "./balance-sim.ts";
+import { aliveSpread, reportRoster, reportSuit, simulateCarefulRun } from "./balance-sim.ts";
 import { MECHS } from "./data.ts";
 
 test("sector 1 spawn pressure is capped and less swingy than the old budget", () => {
@@ -53,4 +53,25 @@ test("tether kite's slipstream is what keeps it alive", () => {
   const moving = simulateCarefulRun("kite", 997, "current");
   assert.equal(moving.cleared, true);
   assert.ok(moving.endHp > 40, `end ${moving.endHp}`);
+});
+
+test("defaults are unchanged by RunOptions", () => {
+  for (const id of ["aether", "storm"] as const) {
+    assert.deepEqual(simulateCarefulRun(id, 997, "current"), simulateCarefulRun(id, 997, "current", "current", {}));
+  }
+});
+
+test("autopilot takes more damage than a careful pilot", () => {
+  for (const m of MECHS) {
+    const auto = reportSuit(m.id, "current", 12, { pilot: "autopilot" });
+    const careful = reportSuit(m.id, "current", 12);
+    assert.ok(auto.meanEndHp < careful.meanEndHp, `${m.id} auto ${auto.meanEndHp.toFixed(1)} careful ${careful.meanEndHp.toFixed(1)}`);
+  }
+});
+
+test("first sortie length is honoured", () => {
+  const run = simulateCarefulRun("dune", 997, "current", "current", { duration: 60, spawnRate: 0.9 });
+  assert.equal(run.cleared, true);
+  const long = simulateCarefulRun("dune", 997, "current", "current", { duration: 100 });
+  assert.notDeepEqual(run, long);
 });

@@ -1,0 +1,42 @@
+
+== careful   sector1 100s (12 seeds)
+suit      clear  endHp/max   endHp%
+aether     1.00    113/124     91%
+forge      1.00    134/150     90%
+scythe     1.00     87/110     79%
+dune       1.00    151/168     90%
+serpent    1.00     98/118     83%
+storm      0.92     56/132     42%
+vulture    1.00    109/132     83%
+cross      1.00    119/128     93%
+moth       1.00     78/104     75%
+kiln       1.00    156/196     80%
+kite       1.00    124/136     91%
+
+== autopilot sector1 100s (12 seeds)
+suit      clear  endHp/max   endHp%
+aether     1.00     35/124     28%
+forge      1.00     27/150     18%
+scythe     0.00      0/110      0%
+dune       0.42      5/168      3%
+serpent    0.00      0/118      0%
+storm      0.17      4/132      3%
+vulture    0.08      0/132      0%
+cross      0.00      0/128      0%
+moth       0.00      0/104      0%
+kiln       0.08      1/196      1%
+kite       1.00     43/136     31%
+
+== autopilot first sortie 60s x0.9 (12 seeds)
+suit      clear  endHp/max   endHp%
+aether     1.00    124/124    100%
+forge      1.00    139/150     92%
+scythe     1.00     77/110     70%
+dune       1.00    140/168     83%
+serpent    1.00     99/118     84%
+storm      1.00    116/132     88%
+vulture    1.00    112/132     85%
+cross      1.00     98/128     76%
+moth       1.00     73/104     70%
+kiln       1.00    150/196     76%
+kite       1.00    125/136     92%

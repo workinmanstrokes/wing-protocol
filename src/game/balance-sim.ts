@@ -22,6 +22,11 @@ export type BudgetProfile = "legacy" | "current";
 
 type Rng = () => number;
 
+/** Autopilot circles rather than holding range: hulls close to this fraction of the careful hold distance. */
+const AUTO_HOLD = 0.55;
+/** Share of uncrowded telegraphed shots an autopilot eats (careful pilot: 0.05). */
+const AUTO_SHOT_TAKEN = 0.4;
+
 function mulberry32(seed: number): Rng {
   let a = seed >>> 0;
   return () => {
@@ -266,11 +271,28 @@ function skillCooldown(id: MechId): number {
 export type StormKit = "current" | "previous";
 
 /**
+ * careful: kites to range, focuses the weakest hull, dodges telegraphs, casts on cooldown.
+ * autopilot: keeps moving but never kites deliberately, auto-fire hits the nearest hull,
+ * dodges only by accident, never casts the skill.
+ */
+export type PilotStyle = "careful" | "autopilot";
+export type RunOptions = { pilot?: PilotStyle; duration?: number; spawnRate?: number };
+
+/**
  * Storm is simulated as a two-thumb pilot: thumb aim misses, the net cast is
  * late, and the field is often placed ahead of the pack so only some hulls
  * are slowed. `previous` is the pre-buff kit (hull 128, 16% reduction, no coil).
  */
-export function simulateCarefulRun(id: MechId, seed: number, profile: BudgetProfile, stormKit: StormKit = "current"): SuitRun {
+export function simulateCarefulRun(
+  id: MechId,
+  seed: number,
+  profile: BudgetProfile,
+  stormKit: StormKit = "current",
+  opts: RunOptions = {},
+): SuitRun {
+  const auto = opts.pilot === "autopilot";
+  const duration = opts.duration ?? 100;
+  const spawnRate = opts.spawnRate ?? 1;
   const rng = mulberry32(seed ^ 0x9e3779b9);
   const p = pilotFor(id);
   const humanStorm = id === "storm";
@@ -280,7 +302,7 @@ export function simulateCarefulRun(id: MechId, seed: number, profile: BudgetProf
     p.maxHp = 128;
     p.dps = 11 * 3.8;
   }
-  const stormAim = humanStorm ? 0.58 : 1;
+  const stormAim = humanStorm && !auto ? 0.58 : 1;
   const stormNetDr = stormPrev ? 0.84 : ABILITY.storm.netDr;
   const stormNetSlow = stormPrev ? 0.62 : ABILITY.storm.netSlow;
   const stormNetDur = stormPrev ? 3.2 : ABILITY.storm.net;
@@ -311,15 +333,16 @@ export function simulateCarefulRun(id: MechId, seed: number, profile: BudgetProf
     bodies.push(b);
   };
 
-  while (time < 100 && p.hp > 0) {
+  while (time < duration && p.hp > 0) {
     time += dt;
     const bossAlive = bodies.some((b) => b.boss);
     const intensity = Math.min(1, time / 300);
     const pace = profile === "current" ? paceMultiplier(time, { bossAlive, uplinkActive: false }) : legacyPace(time, bossAlive);
     const interval =
-      profile === "current" ? baseSpawnInterval(intensity, 0) / pace : Math.max(0.12, 0.85 - intensity * 0.68) / pace;
+      (profile === "current" ? baseSpawnInterval(intensity, 0) / pace : Math.max(0.12, 0.85 - intensity * 0.68) / pace) /
+      spawnRate;
 
-    while (paceIdx < PACE_EVENTS.length && time >= PACE_EVENTS[paceIdx]!.t && PACE_EVENTS[paceIdx]!.t < 100) {
+    while (paceIdx < PACE_EVENTS.length && time >= PACE_EVENTS[paceIdx]!.t && PACE_EVENTS[paceIdx]!.t < duration) {
       const e = PACE_EVENTS[paceIdx]!;
       paceIdx += 1;
       if (e.kind === "surge") surgeUntil = Math.max(surgeUntil, e.t + (e.dur ?? 8));
@@ -388,7 +411,7 @@ export function simulateCarefulRun(id: MechId, seed: number, profile: BudgetProf
     p.iframe = Math.max(0, p.iframe - dt);
     p.sinceHit += dt;
 
-    const stormReady = id === "storm" && p.skillCd <= 0;
+    const stormReady = !auto && id === "storm" && p.skillCd <= 0;
     if (stormReady) {
       if (!stormArming) {
         stormArming = true;
@@ -401,7 +424,7 @@ export function simulateCarefulRun(id: MechId, seed: number, profile: BudgetProf
         p.skillT = stormNetDur;
         stormNetMiss = rng() < 0.42;
       }
-    } else if (p.skillCd <= 0) {
+    } else if (!auto && p.skillCd <= 0) {
       p.skillCd = skillCooldown(id);
       if (id === "scythe") p.iframe = Math.max(p.iframe, ABILITY.scythe.iFrame);
       if (id === "kite") {
@@ -437,7 +460,7 @@ export function simulateCarefulRun(id: MechId, seed: number, profile: BudgetProf
         }
       }
       const gap = speed - chase;
-      const hold = Math.min(p.range * 0.78, b.boss ? 250 : 210);
+      const hold = Math.min(p.range * 0.78, b.boss ? 250 : 210) * (auto ? AUTO_HOLD : 1);
       if (gap >= 0) b.dist = b.dist > hold ? Math.max(hold, b.dist - 110 * dt) : hold;
       else b.dist = Math.max(0, b.dist + gap * dt);
     }
@@ -447,8 +470,9 @@ export function simulateCarefulRun(id: MechId, seed: number, profile: BudgetProf
     for (let i = 0; i < bodies.length; i++) {
       const b = bodies[i]!;
       if (b.dist > p.range + b.r) continue;
-      if (b.hp < bestHp) {
-        bestHp = b.hp;
+      const score = auto ? b.dist : b.hp;
+      if (score < bestHp) {
+        bestHp = score;
         target = i;
       }
     }
@@ -476,7 +500,7 @@ export function simulateCarefulRun(id: MechId, seed: number, profile: BudgetProf
     }
 
     let hit: number | null = null;
-    const shotMul = (crowded ? 0.34 : 0.05) * (humanStorm ? 1.35 : 1);
+    const shotMul = (crowded ? 0.34 : auto ? AUTO_SHOT_TAKEN : 0.05) * (humanStorm ? 1.35 : 1);
     if (humanStorm) {
       stormChip -= dt;
       const threat = bodies.find((b) => b.dist < 340);
@@ -530,7 +554,7 @@ export function simulateCarefulRun(id: MechId, seed: number, profile: BudgetProf
     }
   }
 
-  return { id, cleared: p.hp > 0 && time >= 100, endHp: Math.max(0, p.hp), deathTime, minHp };
+  return { id, cleared: p.hp > 0 && time >= duration - 1e-9, endHp: Math.max(0, p.hp), deathTime, minHp };
 }
 
 export type SuitReport = {
@@ -541,13 +565,13 @@ export type SuitReport = {
   meanDeath: number | null;
 };
 
-export function reportSuit(id: MechId, profile: BudgetProfile, seeds = 20): SuitReport {
+export function reportSuit(id: MechId, profile: BudgetProfile, seeds = 20, opts: RunOptions = {}): SuitReport {
   let clears = 0;
   let hp = 0;
   let deaths = 0;
   let deathSum = 0;
   for (let s = 1; s <= seeds; s++) {
-    const run = simulateCarefulRun(id, s * 997, profile);
+    const run = simulateCarefulRun(id, s * 997, profile, "current", opts);
     if (run.cleared) clears += 1;
     hp += run.endHp;
     if (run.deathTime !== null) {
@@ -564,8 +588,8 @@ export function reportSuit(id: MechId, profile: BudgetProfile, seeds = 20): Suit
   };
 }
 
-export function reportRoster(profile: BudgetProfile, seeds = 20): SuitReport[] {
-  return MECHS.map((m) => reportSuit(m.id, profile, seeds));
+export function reportRoster(profile: BudgetProfile, seeds = 20, opts: RunOptions = {}): SuitReport[] {
+  return MECHS.map((m) => reportSuit(m.id, profile, seeds, opts));
 }
 
 export function aliveSpread(profile: BudgetProfile, seeds = 24): { meanAt40: number; stdAt40: number; meanPeak: number } {
