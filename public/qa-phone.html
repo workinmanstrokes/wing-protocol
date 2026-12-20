@@ -74,6 +74,10 @@
         try {
           await until(() => $('[data-testid="main-menu"][data-ready="1"]'));
           log("coarse rules: " + coarse(d));
+          // phones use overlay scrollbars: hide the desktop gutter so widths match
+          const st = d.createElement("style");
+          st.textContent = "*{scrollbar-width:none}*::-webkit-scrollbar{display:none}";
+          d.head.appendChild(st);
           const tabs = { hangar: 1, store: 1, pilots: 1 };
           if (tabs[SCENE]) click(`[data-tab="${SCENE}"]`);
           if (SCENE === "hangar") {
