@@ -14,8 +14,18 @@ import {
 
 const VIEWS = [
   { name: "portrait", w: 412, h: 915 },
+  { name: "narrow portrait", w: 360, h: 780 },
   { name: "landscape", w: 915, h: 412 },
 ];
+
+test("hull readout keeps room for its bars on narrow phones and never runs under the timer", () => {
+  for (const v of VIEWS) {
+    const hull = hullReadoutRect(v.w, v.h);
+    const timer = timerRect(v.w, v.h);
+    assert.ok(hull.w >= 120, `${v.name} hull width ${hull.w}`);
+    assert.equal(rectsOverlap(hull, timer), false, v.name);
+  }
+});
 
 test("combo popup sits below the readout band", () => {
   const portrait = comboPopupRect(412, 915);

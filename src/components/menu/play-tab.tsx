@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Crown, Flame, Layers, Swords, Target } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { MECH_MAP } from "@/game/data";
-import { CORE_LOOP, CORE_LOOP_NAME } from "@/game/core-loop";
+import { CORE_LOOP } from "@/game/core-loop";
 import { claimMissionReward } from "@/game/save";
 import { ELITE_BOSSES, ELITE_MODIFIERS, ELITE_FIRST_CLEAR_CORES, RUSH_FIRST_CLEAR_CORES, type BossKind } from "@/game/meta/modes";
 import { isComplete } from "@/game/meta/missions";
@@ -43,12 +43,12 @@ export function PlayTab({ onStart }: { onStart: (s: StartSpec) => void }) {
     <div className="flex h-full flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
         {/* spacer lets the live hangar backdrop show the mech */}
-        <div className="h-[25vh] min-h-24" aria-hidden />
+        <div className="h-[25vh] min-h-24 landscape:h-[14vh] landscape:min-h-10" aria-hidden />
         <div className="mx-auto max-w-xl space-y-4">
           <section aria-label="Mode select">
             <Eyebrow className="mb-2">Mode</Eyebrow>
             <div className="grid grid-cols-2 gap-2">
-              {MODES.map((m) => {
+              {MODES.map((m, i) => {
                 const on = mode === m.id;
                 const Icon = m.icon;
                 const extra =
@@ -72,7 +72,11 @@ export function PlayTab({ onStart }: { onStart: (s: StartSpec) => void }) {
                     onClick={() => setMode(m.id)}
                     className={cn(
                       "min-h-20 rounded-xl border p-3 text-left backdrop-blur-sm transition-colors",
-                      on ? "border-accent bg-elevated/90" : "border-border bg-surface/80",
+                      // an odd last card spans the row instead of leaving a hole in the grid
+                      i === MODES.length - 1 && MODES.length % 2 === 1 && "col-span-2",
+                      on
+                        ? "border-accent bg-elevated/90 shadow-[0_0_0_1px_var(--color-accent),0_8px_24px_rgba(0,0,0,0.35)]"
+                        : "border-border bg-surface/80 hover:border-border-strong",
                     )}
                   >
                     <div className="flex items-center gap-2">
@@ -92,8 +96,8 @@ export function PlayTab({ onStart }: { onStart: (s: StartSpec) => void }) {
               className="rounded-xl border border-border bg-surface/90 p-3 text-xs leading-relaxed text-muted"
               data-testid="core-loop"
             >
-              <span className="font-display text-sm font-semibold text-fg">
-                {CORE_LOOP_NAME} — the 60-second core loop.{" "}
+              <span className="mb-1 block font-display text-[11px] font-semibold uppercase tracking-[0.22em] text-fg">
+                The 60-second loop
               </span>
               {CORE_LOOP}
             </p>
@@ -166,12 +170,12 @@ export function PlayTab({ onStart }: { onStart: (s: StartSpec) => void }) {
       </div>
 
       {/* thumb zone: one tap to deploy */}
-      <div className="border-t border-border bg-surface/95 px-4 pb-3 pt-3 backdrop-blur">
+      <div className="border-t border-border bg-surface/95 px-4 pb-3 pt-3 backdrop-blur landscape:py-2">
         <button
           type="button"
           data-testid="deploy"
           onClick={start}
-          className="mx-auto flex min-h-14 w-full max-w-xl items-center justify-between rounded-xl bg-accent px-5 text-accent-fg active:scale-[0.99]"
+          className="mx-auto flex min-h-14 w-full max-w-xl items-center justify-between rounded-xl bg-accent px-5 text-accent-fg shadow-[0_6px_24px_rgba(197,205,214,0.18)] transition-transform active:scale-[0.99] landscape:min-h-12"
         >
           <span className="font-display text-xl font-bold uppercase tracking-[0.14em]">Deploy</span>
           <span className="text-right text-xs font-semibold leading-tight">

@@ -87,11 +87,13 @@ export function MainMenu({
               aria-current={on ? "page" : undefined}
               onClick={() => setTab(t.id)}
               className={cn(
-                "relative flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold uppercase tracking-wider",
+                "relative flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold uppercase tracking-wider transition-colors",
+                // short landscape screens: icon and label side by side to give the tab content room
+                "landscape:min-h-11 landscape:flex-row landscape:gap-2",
                 on ? "text-fg" : "text-muted",
               )}
             >
-              {on && <span className="absolute inset-x-6 top-0 h-0.5 rounded bg-accent" />}
+              {on && <span className="absolute inset-x-6 top-0 h-0.5 rounded bg-accent shadow-[0_0_10px_var(--color-accent)]" />}
               <Icon className="size-5" />
               {t.label}
               {t.id === "play" && missionsReady && <span className="absolute right-[30%] top-2 size-2 rounded-full bg-danger" />}
@@ -99,7 +101,7 @@ export function MainMenu({
           );
         })}
       </nav>
-      <BuildStamp className="relative z-10 px-3 py-1.5 text-center text-[11px] text-muted" />
+      <BuildStamp className="relative z-10 bg-bg/95 px-3 py-1 text-center text-[10px] text-subtle landscape:py-0.5" />
 
       {settings && (
         <Modal label="Settings" onClose={() => setSettings(false)}>
