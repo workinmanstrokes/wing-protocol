@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Phone frame QA</title>
+    <style>
+      html, body { margin: 0; background: #2a2a2e; }
+      iframe { border: 0; display: block; background: #000; }
+      #log { position: fixed; right: 4px; bottom: 4px; font: 11px monospace; color: #9f9; max-width: 40vw; }
+    </style>
+  </head>
+  <body>
+    <script>
+      // QA-only harness: renders the game in an exact phone-sized frame and turns on the
+      // touch-only (pointer: coarse) styles so a desktop browser shows the phone HUD.
+      const q = new URLSearchParams(location.search);
+      const W = +q.get("w") || 412;
+      const H = +q.get("h") || 915;
+      const SCENE = q.get("scene") || "menu";
+      const log = (m) => { const el = document.getElementById("log") || Object.assign(document.body.appendChild(document.createElement("div")), { id: "log" }); el.textContent = m; };
+      const ALL = ["aether", "forge", "scythe", "dune", "serpent", "storm", "vulture", "cross", "moth", "kiln", "kite"];
+      const seed = {
+        version: 2, credits: 9200, keys: 6, cores: 40, shards: 55, unlocked: ALL.slice(0, 6), selected: "aether",
+        inventory: [], equipped: {}, highKills: 312, bestTime: 180, sorties: 9, freeCrateAt: 0,
+        adCrates: { day: "", n: 0 }, adExtract: { day: "", n: 0 }, premiumPity: 2, premiumOpened: 3,
+        towerBest: 6, towerCoreFloor: 5, eliteClears: { titan: 1 }, eliteCores: { day: "", n: 0 }, rushClears: 0,
+        stats: { crates: 2, upgrades: 1, bossKills: 1 },
+      };
+      if (q.get("fresh") !== "1") localStorage.setItem("wing-protocol-save-v1", JSON.stringify(seed));
+      else localStorage.removeItem("wing-protocol-save-v1");
+      localStorage.setItem("wp-controls-briefed-2", q.get("brief") === "1" ? "0" : "1");
+
+      function coarse(doc) {
+        let n = 0;
+        const walk = (parent) => {
+          const rules = parent.cssRules;
+          for (let i = rules.length - 1; i >= 0; i--) {
+            const r = rules[i];
+            if (r instanceof doc.defaultView.CSSMediaRule) {
+              const m = r.media.mediaText;
+              if (m.includes("pointer: fine") || m.includes("pointer:fine")) { parent.deleteRule(i); n++; continue; }
+              if (m.includes("pointer: coarse") || m.includes("pointer:coarse")) {
+                const inner = [...r.cssRules].map((x) => x.cssText);
+                parent.deleteRule(i);
+                inner.reverse().forEach((t) => parent.insertRule(t, i));
+                n++;
+                continue;
+              }
+            }
+            if (r.cssRules) walk(r);
+          }
+        };
+        for (const s of doc.styleSheets) { try { walk(s); } catch (e) { /* cross-origin font css */ } }
+        return n;
+      }
+
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      async function until(fn, ms = 15000) {
+        const t0 = Date.now();
+        while (Date.now() - t0 < ms) { const v = fn(); if (v) return v; await sleep(100); }
+        throw new Error("timeout");
+      }
+
+      const f = document.createElement("iframe");
+      f.width = W; f.height = H;
+      f.src = q.get("src") || "/?debug=1";
+      document.body.appendChild(f);
+      f.addEventListener("load", async () => {
+        const d = f.contentDocument, w = f.contentWindow;
+        const $ = (s) => d.querySelector(s);
+        const click = (s) => { const el = $(s); if (!el) throw new Error("missing " + s); el.click(); };
+        const press = (s) => { const el = $(s); el.dispatchEvent(new w.PointerEvent("pointerdown", { bubbles: true })); };
+        try {
+          await until(() => $('[data-testid="main-menu"][data-ready="1"]'));
+          log("coarse rules: " + coarse(d));
+          const tabs = { hangar: 1, store: 1, pilots: 1 };
+          if (tabs[SCENE]) click(`[data-tab="${SCENE}"]`);
+          if (SCENE === "hangar") {
+            click('[data-tab="store"]');
+            for (let i = 0; i < 4; i++) { await sleep(150); click('[data-testid="buy-supply-credits"]'); await sleep(150); click('[data-testid="reveal-ok"]'); }
+            click('[data-tab="hangar"]'); await sleep(200);
+            const card = $('[data-testid="gear-card"]'); if (card) card.click();
+          }
+          if (SCENE === "settings") click('button[aria-label="Settings"]');
+          if (SCENE === "elite") click('[data-mode="elite"]');
+          if (SCENE === "reveal") { click('[data-tab="store"]'); await sleep(150); click('[data-testid="buy-supply-credits"]'); }
+          const combat = ["combat", "pause", "results", "levelup", "brief", "tower", "fail"];
+          if (combat.includes(SCENE)) {
+            if (SCENE === "tower") { click('[data-mode="tower"]'); await sleep(100); }
+            click('[data-testid="deploy"]');
+            await until(() => w.__controlsTest?.state);
+            const t = w.__controlsTest;
+            t.god(true); t.setQuality("high");
+            await sleep(400);
+            if (SCENE === "combat") { t.spawn(18); t.setCombo(4); }
+            if (SCENE === "pause") click('button[aria-label="Pause"]');
+            if (SCENE === "fail") { await sleep(500); t.kill(); }
+            if (SCENE === "results" || SCENE === "tower") { t.spawn(25); await sleep(2500); t.skipTo(9999); t.killBosses(); }
+            if (SCENE === "levelup") {
+              for (let i = 0; i < 40 && !$("[data-perk]"); i++) { t.spawnOffset(60, 0); t.spawnOffset(-60, 20); t.spawnOffset(0, 70); await sleep(250); }
+            }
+          }
+          log("ready " + SCENE);
+          document.title = "ready";
+        } catch (e) { log("err " + e.message); document.title = "err"; }
+      });
+    </script>
+  </body>
+</html>
