@@ -418,19 +418,28 @@ function HudOverlay({
         aria-hidden
         className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[7.5rem] bg-[linear-gradient(to_bottom,#0c0e14_0%,#0c0e14_70%,transparent_100%)] landscape:h-24"
       />
-      <div className="relative z-10 flex items-start justify-between gap-3 pr-28">
+      <div className="relative z-10 flex items-start justify-between gap-2 pr-[6.5rem] sm:gap-3">
         <div className="min-w-0 max-w-sm flex-1">
-          <p className="font-display text-[11px] font-semibold uppercase tracking-[0.2em] text-accent">
+          <p className="truncate font-display text-[11px] font-semibold uppercase tracking-[0.2em] text-accent">
             {mech.name}
           </p>
-          <div className="mt-1 h-2 overflow-hidden rounded-full bg-elevated">
-            <div className="h-full bg-hp" style={{ width: `${Math.max(0, hp) * 100}%` }} />
+          <div className="mt-1 h-2 overflow-hidden rounded-full bg-elevated ring-1 ring-white/5">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-[#a84a3a] to-hp transition-[width] duration-200"
+              style={{ width: `${Math.max(0, hp) * 100}%` }}
+            />
           </div>
-          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-elevated">
-            <div className="h-full bg-xp" style={{ width: `${Math.max(0, xp) * 100}%` }} />
+          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-elevated ring-1 ring-white/5">
+            <div className="h-full rounded-full bg-xp transition-[width] duration-200" style={{ width: `${Math.max(0, xp) * 100}%` }} />
           </div>
-          <p className="mt-1 font-mono text-xs tabular-nums text-muted" data-testid="hull-readout">
-            Hull {Math.ceil(hud?.hp ?? 0)} · Lv {hud?.level ?? 1} · {hud?.kills ?? 0} down
+          {/* Wraps between segments (never mid-segment) on narrow phones. */}
+          <p
+            className="mt-1 flex flex-wrap gap-x-1.5 font-mono text-xs leading-snug tabular-nums text-muted"
+            data-testid="hull-readout"
+          >
+            <span className="whitespace-nowrap">Hull {Math.ceil(hud?.hp ?? 0)}</span>
+            <span className="whitespace-nowrap">· Lv {hud?.level ?? 1}</span>
+            <span className="whitespace-nowrap">· {hud?.kills ?? 0} down</span>
           </p>
           {(hud?.overdrive ?? 0) > 0 && (
             <p
@@ -441,12 +450,12 @@ function HudOverlay({
             </p>
           )}
         </div>
-        <div className="text-right">
+        <div className="w-24 shrink-0 text-right landscape:w-[6.75rem]">
           <p className="font-display text-3xl font-semibold tabular-nums leading-none">
             {mm}:{ss}
           </p>
-          <p className="mt-1 text-[11px] uppercase tracking-wider text-muted">{bossMode ? "time limit" : "until extract"}</p>
-          <p className="mt-0.5 text-[11px] uppercase tracking-wider text-subtle">{label}</p>
+          <p className="mt-1 text-[10px] uppercase tracking-wider text-muted">{bossMode ? "time limit" : "until extract"}</p>
+          <p className="mt-0.5 text-[10px] uppercase leading-tight tracking-wider text-subtle">{label}</p>
         </div>
       </div>
       {(hud?.combo ?? 0) >= 3 && (
@@ -457,10 +466,10 @@ function HudOverlay({
           {hud?.combo}× combo
         </p>
       )}
-      <div className="pointer-events-auto absolute right-3 top-3 flex gap-2 sm:right-4">
+      <div className="pointer-events-auto absolute right-3 top-3 flex gap-1.5 sm:right-4">
         <button
           type="button"
-          className="grid size-11 place-items-center rounded-md border border-border bg-surface/90"
+          className="grid size-11 place-items-center rounded-lg border border-border bg-surface/90 backdrop-blur-sm"
           onClick={onMute}
           aria-label="Mute"
         >
@@ -468,7 +477,7 @@ function HudOverlay({
         </button>
         <button
           type="button"
-          className="grid size-11 place-items-center rounded-md border border-border bg-surface/90"
+          className="grid size-11 place-items-center rounded-lg border border-border bg-surface/90 backdrop-blur-sm"
           onClick={onPause}
           aria-label="Pause"
         >
@@ -737,12 +746,12 @@ function ControlsBrief() {
 
 function LevelUp({ choices, onPick }: { choices: PerkId[]; onPick: (id: PerkId) => void }) {
   return (
-    <div className="absolute inset-0 z-10 grid place-items-center bg-bg/70 p-4">
+    <div className="absolute inset-0 z-10 grid place-items-center overflow-y-auto bg-bg/80 p-4 backdrop-blur-sm landscape:p-3">
       <div className="w-full max-w-3xl">
-        <p className="text-center font-display text-[11px] font-semibold uppercase tracking-[0.28em] text-muted">
+        <p className="text-center font-display text-[11px] font-semibold uppercase tracking-[0.28em] text-accent">
           Protocol upgrade
         </p>
-        <h2 className="mb-4 text-center font-display text-3xl font-semibold">Choose a perk</h2>
+        <h2 className="mb-4 text-center font-display text-3xl font-semibold landscape:mb-3 landscape:text-2xl">Choose a perk</h2>
         <div className="grid gap-3 sm:grid-cols-3">
           {choices.map((id) => {
             const p = PERK_MAP[id];
@@ -752,7 +761,7 @@ function LevelUp({ choices, onPick }: { choices: PerkId[]; onPick: (id: PerkId) 
                 type="button"
                 data-perk={id}
                 onClick={() => onPick(id)}
-                className="min-h-28 rounded-xl border border-border bg-surface p-5 text-left hover:border-accent"
+                className="min-h-24 rounded-xl border border-border bg-gradient-to-b from-elevated to-surface p-4 text-left shadow-[0_10px_30px_rgba(0,0,0,0.4)] transition-colors hover:border-accent active:border-accent sm:min-h-28 sm:p-5"
               >
                 <h3 className="font-display text-xl font-semibold">{p.name}</h3>
                 <p className="mt-2 text-sm leading-relaxed text-muted">{p.desc}</p>
@@ -848,18 +857,9 @@ function Results({
           </div>
         </div>
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4">
-          {stats.length > 0 && (
-            <dl className="grid flex-1 grid-cols-2 content-stretch gap-2">
-              {stats.map((s) => (
-                <div key={s.label} className="flex min-h-16 flex-col justify-center rounded-lg border border-border bg-surface px-3 py-2">
-                  <Stat label={s.label} value={s.value} />
-                </div>
-              ))}
-            </dl>
-          )}
-          <div className="mt-3 rounded-lg border border-border bg-elevated p-3 text-sm" data-testid="payout">
-            <p className="text-[11px] uppercase tracking-wider text-muted">Rewards</p>
-            <p className="mt-1">
+          <div className="rounded-lg border border-legend/40 bg-gradient-to-b from-elevated to-surface p-3 text-sm" data-testid="payout">
+            <p className="font-display text-[11px] font-semibold uppercase tracking-[0.22em] text-legend">Rewards</p>
+            <p className="mt-1 font-medium">
               <RewardLine reward={{ credits: payout.credits, cores: payout.cores, shards: payout.shards, keys: payout.keys }} />
             </p>
             {bonus && (
@@ -868,8 +868,17 @@ function Results({
               </p>
             )}
           </div>
+          {stats.length > 0 && (
+            <dl className="grid grid-cols-3 gap-2">
+              {stats.map((s) => (
+                <div key={s.label} className="flex min-h-14 flex-col justify-center rounded-lg border border-border bg-surface px-3 py-2">
+                  <Stat label={s.label} value={s.value} />
+                </div>
+              ))}
+            </dl>
+          )}
           {offer2x && rewardedAdAvailable() && (
-            <div className="mt-3 rounded-lg border border-legend/50 bg-elevated p-3">
+            <div className="rounded-lg border border-legend/50 bg-elevated p-3">
               <button
                 type="button"
                 data-testid="extract-2x"
@@ -893,12 +902,12 @@ function Results({
             </div>
           )}
           {result.evolutions && result.evolutions.length > 0 && (
-            <p className="mt-3 text-sm text-muted">
+            <p className="text-sm text-muted">
               Evolved: <span className="text-fg">{result.evolutions.join(", ")}</span>
             </p>
           )}
           {result.loot.length > 0 && (
-            <div className="mt-4">
+            <div>
               <p className="text-[11px] uppercase tracking-wider text-muted">Salvage (duplicates became shards)</p>
               <ul className="mt-1 space-y-1 text-sm">
                 {result.loot.map((g) => (
@@ -912,8 +921,8 @@ function Results({
           )}
         </div>
       </div>
-      <div className="grid shrink-0 grid-cols-1 gap-2 border-t border-border bg-surface px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] landscape:grid-cols-3">
-        <Button className="min-h-12" onClick={onAgain} data-testid="again">
+      <div className="grid shrink-0 grid-cols-2 gap-2 border-t border-border bg-surface px-4 py-3 landscape:grid-cols-3 landscape:py-2">
+        <Button className="col-span-2 min-h-12 landscape:col-span-1" onClick={onAgain} data-testid="again">
           Retry
         </Button>
         <Button className="min-h-12" variant="secondary" onClick={onHangar} data-testid="to-hangar">

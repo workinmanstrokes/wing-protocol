@@ -122,12 +122,14 @@ export function Modal({ children, onClose, label }: { children: ReactNode; onClo
       role="dialog"
       aria-modal="true"
       aria-label={label}
-      className="absolute inset-0 z-30 grid place-items-center bg-bg/80 p-4"
+      className="absolute inset-0 z-30 grid place-items-center bg-bg/80 p-4 backdrop-blur-[2px] landscape:p-2"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose?.();
       }}
     >
-      <div className="w-full max-w-sm rounded-xl border border-border bg-surface p-5 shadow-2xl">{children}</div>
+      <div className="max-h-full w-full max-w-sm overflow-y-auto overscroll-contain rounded-xl border border-border bg-surface p-5 shadow-2xl landscape:max-w-md landscape:p-4">
+        {children}
+      </div>
     </div>
   );
 }

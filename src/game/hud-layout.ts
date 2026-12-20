@@ -28,14 +28,16 @@ export function readoutBand(w: number, h: number): number {
 /** Hull name, bars, and the "Hull N · Lv · kills" line. */
 export function hullReadoutRect(w: number, h: number): Rect {
   const landscape = isLandscape(w, h);
-  return { x: 12, y: 8, w: Math.min(240, w * 0.52), h: landscape ? 76 : 84 };
+  // Fills the row up to the timer (gap 8), capped like the DOM's max-w-sm.
+  const width = Math.min(384, timerRect(w, h).x - 8 - 12);
+  return { x: 12, y: 8, w: width, h: landscape ? 76 : 84 };
 }
 
-/** Countdown block at the top right, left of the mute / pause buttons. */
+/** Countdown block at the top right, left of the mute / pause buttons (6.5rem reserved for them). */
 export function timerRect(w: number, h: number): Rect {
   const landscape = isLandscape(w, h);
   const width = landscape ? 108 : 96;
-  return { x: w - 12 - 112 - width, y: 8, w: width, h: landscape ? 78 : 72 };
+  return { x: w - 12 - 104 - width, y: 8, w: width, h: landscape ? 78 : 84 };
 }
 
 /**

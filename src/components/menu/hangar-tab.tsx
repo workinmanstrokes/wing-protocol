@@ -42,8 +42,8 @@ export function HangarTab() {
     <div className="h-full overflow-y-auto px-4 pb-6 pt-2">
       <div className="mx-auto max-w-3xl space-y-4">
         <section className="flex gap-3 rounded-xl border border-border bg-surface/90 p-3">
-          <div className="w-28 shrink-0 overflow-hidden rounded-lg border border-border">
-            <MechPortrait id={mech.id} className="h-28" />
+          <div className="w-28 shrink-0 self-stretch overflow-hidden rounded-lg border border-border bg-elevated">
+            <MechPortrait id={mech.id} className="h-full min-h-28" />
           </div>
           <div className="min-w-0 flex-1">
             <Eyebrow>{mech.role}</Eyebrow>
@@ -64,7 +64,7 @@ export function HangarTab() {
 
         <section aria-label="Loadout">
           <Eyebrow className="mb-2">Loadout · tap a slot</Eyebrow>
-          <div className="grid grid-cols-5 gap-1.5">
+          <div className="grid grid-cols-3 gap-1.5 min-[560px]:grid-cols-5">
             {SLOTS.map((s) => {
               const it = save.inventory.find((g) => g.id === save.equipped[s]);
               return (
@@ -82,7 +82,7 @@ export function HangarTab() {
                     slot === s ? "border-accent bg-elevated" : "border-border bg-surface/90",
                   )}
                 >
-                  <p className="text-[11px] uppercase tracking-wider text-muted">{SLOT_LABEL[s]}</p>
+                  <p className="truncate text-[11px] uppercase tracking-wider text-muted">{SLOT_LABEL[s]}</p>
                   {it ? (
                     <>
                       <p className="truncate font-display text-xs font-semibold leading-tight">{it.name}</p>
