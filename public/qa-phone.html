@@ -100,7 +100,7 @@
             if (SCENE === "combat") { t.spawn(18); t.setCombo(4); }
             if (SCENE === "pause") click('button[aria-label="Pause"]');
             if (SCENE === "fail") { await sleep(500); t.kill(); }
-            if (SCENE === "results" || SCENE === "tower") { t.spawn(25); await sleep(2500); t.skipTo(9999); t.killBosses(); }
+            if (SCENE === "results" || SCENE === "tower") { t.spawn(25); await sleep(2500); t.skipTo(61); t.killBosses(); }
             if (SCENE === "levelup") {
               for (let i = 0; i < 40 && !$("[data-perk]"); i++) { t.spawnOffset(60, 0); t.spawnOffset(-60, 20); t.spawnOffset(0, 70); await sleep(250); }
             }
