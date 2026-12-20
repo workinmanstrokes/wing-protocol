@@ -434,12 +434,16 @@ function HudOverlay({
           </div>
           {/* Wraps between segments (never mid-segment) on narrow phones. */}
           <p
-            className="mt-1 flex flex-wrap gap-x-1.5 font-mono text-xs leading-snug tabular-nums text-muted"
+            className="mt-1 flex flex-wrap gap-x-2.5 font-mono text-xs leading-snug tabular-nums text-muted"
             data-testid="hull-readout"
           >
-            <span className="whitespace-nowrap">Hull {Math.ceil(hud?.hp ?? 0)}</span>
-            <span className="whitespace-nowrap">· Lv {hud?.level ?? 1}</span>
-            <span className="whitespace-nowrap">· {hud?.kills ?? 0} down</span>
+            <span className="whitespace-nowrap">
+              Hull {Math.ceil(hud?.hp ?? 0)} · Lv {hud?.level ?? 1}
+            </span>
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+              <Crosshair className="size-3 opacity-70" aria-hidden />
+              {hud?.kills ?? 0} down
+            </span>
           </p>
           {(hud?.overdrive ?? 0) > 0 && (
             <p
@@ -455,7 +459,14 @@ function HudOverlay({
             {mm}:{ss}
           </p>
           <p className="mt-1 text-[10px] uppercase tracking-wider text-muted">{bossMode ? "time limit" : "until extract"}</p>
-          <p className="mt-0.5 text-[10px] uppercase leading-tight tracking-wider text-subtle">{label}</p>
+          {/* "First Sortie · 60 seconds" stacks as two tidy lines instead of wrapping mid-phrase */}
+          <p className="mt-0.5 text-[10px] uppercase leading-tight tracking-wider text-subtle">
+            {label.split(" · ").map((part, i) => (
+              <span key={i} className="block truncate">
+                {part}
+              </span>
+            ))}
+          </p>
         </div>
       </div>
       {(hud?.combo ?? 0) >= 3 && (
