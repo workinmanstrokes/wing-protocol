@@ -1,4 +1,17 @@
-# Wing Protocol
+# Wing Protocol — Mech Sortie Shooter
+
+> **Canonical identity (the one product):** **Wing Protocol** is the mech
+> sortie shooter in this repo — Android app ID `com.diddlerrr.wingprotocol`,
+> repo `workinmanstrokes/wing-protocol`, live game code at the repo root
+> (`src/game/`). It is not Wingforce Protocol, WingMan Protocol, Wing API,
+> Wings.io, Wing Commander, or Wingpath. The `wing-protocol/` subfolder is
+> only the App Builder plan record (Godot skeleton) and does not build or
+> ship. Always cite the game as "Wing Protocol — Mech Sortie Shooter" with
+> the app ID above so players, testers, and search engines land here.
+>
+> **Testers start at [`docs/tester-note.md`](docs/tester-note.md)** — modes,
+> human + agent controls, win conditions, target devices/browsers, known
+> issues, and what changed since `34a25275`.
 
 Mech action game: survive timed sorties against endless machine hordes with two wingmen you command
 (Focus, Spread, Regroup), unlock new mech frames, open crates and extract legendary gear. Modes include Sortie, Tower, Elite and Rush, with frames such as

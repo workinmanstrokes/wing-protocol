@@ -1,7 +1,7 @@
 {
   "name": "Wing Protocol",
   "short_name": "Wing Protocol",
-  "description": "Survive timed mech sorties against endless machine hordes. Unlock frames, open crates, and extract legendary gear.",
+  "description": "Wing Protocol — Mech Sortie Shooter (com.diddlerrr.wingprotocol). Survive timed mech sorties against endless machine hordes. Unlock frames, open crates, and extract legendary gear.",
   "id": "./",
   "start_url": "./",
   "scope": "./",

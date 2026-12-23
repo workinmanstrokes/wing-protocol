@@ -4,6 +4,9 @@ import { PreviewHostBridge } from "@/components/preview-host-bridge";
 import appCss from "../styles.css?url";
 
 const APP_NAME = "Wing Protocol";
+// Disambiguated public title: bare "Wing Protocol" collides with unrelated
+// wing products in search; the subtitle + app ID identify this game.
+const APP_TITLE = "Wing Protocol — Mech Sortie Shooter";
 // Relative to the deploy base so the manifest/icons also resolve on sub-path hosts (GitHub Pages test builds).
 const BASE = import.meta.env.BASE_URL;
 // Poki / CrazyGames build (`npm run portal:build` sets VITE_PORTAL=1): no PWA manifest / service worker helper,
@@ -16,7 +19,7 @@ export const Route = createRootRoute({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no" },
-      { title: APP_NAME },
+      { title: APP_TITLE },
       { name: "theme-color", content: "#09090b" },
       {
         name: "description",
@@ -27,7 +30,7 @@ export const Route = createRootRoute({
       { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
       { name: "apple-mobile-web-app-title", content: APP_NAME },
       { name: "twitter:card", content: "summary_large_image" },
-      { property: "og:title", content: APP_NAME },
+      { property: "og:title", content: APP_TITLE },
       { property: "og:type", content: "x:game" },
       {
         property: "og:description",

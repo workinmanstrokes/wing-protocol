@@ -1,6 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MOVE_CURVE, MOVE_DZ, MOVE_SAT, radial } from "./input.ts";
+import {
+  AGENT_INPUT_STALE_MS,
+  GameInput,
+  MOVE_CURVE,
+  MOVE_DZ,
+  MOVE_SAT,
+  radial,
+} from "./input.ts";
 
 const mag = (v: { x: number; y: number }) => Math.hypot(v.x, v.y);
 const move = (m: number) => mag(radial(m, 0, MOVE_DZ, MOVE_CURVE, MOVE_SAT));
@@ -35,4 +42,29 @@ test("move response is monotonic and keeps direction", () => {
 test("default radial (aim stick) is unchanged", () => {
   assert.equal(mag(radial(1, 0, 0.2)), 1);
   assert.ok(Math.abs(mag(radial(0.6, 0, 0.2)) - 0.5) < 1e-9);
+});
+
+test("agent keys go stale after 1.5s and fall back to human input", () => {
+  const input = new GameInput();
+  input.setKeys(["KeyD"], 1_000);
+  assert.equal(input.sample(1_000 + AGENT_INPUT_STALE_MS).moveX, 1);
+  // No heartbeat for >1.5s: the held key is dropped, mech stops.
+  assert.equal(input.sample(1_001 + AGENT_INPUT_STALE_MS).moveX, 0);
+});
+
+test("agent heartbeat refresh keeps keys alive; clear releases at once", () => {
+  const input = new GameInput();
+  input.setKeys(["KeyW"], 0);
+  input.setKeys(["KeyW"], 1_400); // heartbeat, same keys
+  assert.equal(input.sample(2_800).moveY, -1);
+  input.clearAgentKeys();
+  assert.equal(input.sample(2_800).moveY, 0);
+});
+
+test("agent Digit keys issue squad orders on the press edge only", () => {
+  const input = new GameInput();
+  input.setKeys(["Digit1"], 0);
+  assert.equal(input.sample(0).squad, "focus");
+  input.setKeys(["Digit1"], 100); // held, not re-issued
+  assert.equal(input.sample(100).squad, null);
 });

@@ -59,9 +59,19 @@ export const MOVE_CURVE = 1.2;
 export const MOVE_SAT = 0.85;
 export const AIM_DZ = 0.2;
 
+/**
+ * Agent (injected-key) input contract, per VEX tester note: an agent must
+ * refresh its keys roughly 5-10x/second. Injected keys older than this are
+ * stale and are dropped, so a lagging or disconnected agent cannot leave
+ * the mech flying into a wall — control falls back to the human's own
+ * keyboard/touch/pad (auto-fire keeps running either way).
+ */
+export const AGENT_INPUT_STALE_MS = 1500;
+
 export class GameInput {
   private keys = new Set<string>();
   private injected: Set<string> | null = null;
+  private injectedAt = 0;
   pointer = { x: 0, y: 0, down: false, over: false };
   leftStick = { x: 0, y: 0 };
   rightStick = { x: 0, y: 0 };
@@ -136,8 +146,28 @@ export class GameInput {
     this.keys.clear();
   }
 
-  setKeys(codes: string[]) {
-    this.injected = new Set(codes);
+  /**
+   * Agent entry point: replace the agent's held keys. Call every
+   * 100-200 ms (5-10 Hz) as a heartbeat, even when the keys are unchanged;
+   * see AGENT_INPUT_STALE_MS. Digit1/2/3 issue squad orders on the press
+   * edge, same as a human pressing 1/2/3. Pass [] to release everything.
+   */
+  setKeys(codes: string[], now: number = Date.now()) {
+    const next = new Set(codes);
+    for (const code of next) {
+      if (!this.injected?.has(code)) {
+        const order = orderForKey(code);
+        if (order) this.squadTap = order;
+      }
+    }
+    this.injected = next;
+    this.injectedAt = now;
+  }
+
+  /** Drop agent input immediately (disconnect / hand back to the human). */
+  clearAgentKeys() {
+    this.injected = null;
+    this.injectedAt = 0;
   }
 
   setLeftStick(x: number, y: number) {
@@ -148,7 +178,12 @@ export class GameInput {
     this.rightStick = radial(x, y, AIM_DZ);
   }
 
-  sample(): Actions {
+  sample(now: number = Date.now()): Actions {
+    // Latency/disconnect fallback: stale agent keys are dropped, never
+    // held forever; the human's own input takes over on the next sample.
+    if (this.injected && now - this.injectedAt > AGENT_INPUT_STALE_MS) {
+      this.clearAgentKeys();
+    }
     const k = this.injected ?? this.keys;
     let mx = 0;
     let my = 0;
