@@ -1655,7 +1655,7 @@ export class Combat {
 
   private spawnMob(boss: boolean, kindOverride?: string, at?: { x: number; y: number }, force = false): Mob | undefined {
     if (!boss && !force && this.aliveTrash >= aliveCap(this.sector, this.time, this.surgeT > 0)) return undefined;
-    const m = this.mobs.find((x) => !x.alive);
+    const m = this.mobSlots.take(this.mobs);
     if (!m) return undefined;
     if (!boss) this.aliveTrash += 1;
     const ang = Math.random() * Math.PI * 2;
