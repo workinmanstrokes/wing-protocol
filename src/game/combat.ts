@@ -3,6 +3,7 @@ import { GameAudio } from "./audio";
 import { GameInput } from "./input";
 import { AUTO_TURN_RATE, THUMB_ASSIST, angleDiff, applyAimAssist, getAimAssistPref, pickAutoTarget, smoothAim } from "./aim";
 import { leadTime, muzzleSpeed, segmentHitsCircle } from "./shots";
+import { CrowdGrid, FreeSlots, StaticGrid } from "./crowd";
 import { drawEnemyTop, drawMechTop, drawObstacle, drawPickup } from "./sprites";
 import { MECH_BOOSTERS, enemyRim } from "./mecha";
 import {
@@ -324,9 +325,6 @@ function pool<T>(n: number, make: () => T): T[] {
   return Array.from({ length: n }, make);
 }
 
-function hash(x: number, y: number) {
-  return (Math.floor(x / CELL) * 73856093) ^ (Math.floor(y / CELL) * 19349663);
-}
 
 export class Combat {
   private canvas: HTMLCanvasElement;
@@ -414,8 +412,15 @@ export class Combat {
   private stormCoil = 0;
   private stormCoilMax = 0;
   private hitSfxT = 0;
-  private buckets = new Map<number, Mob[]>();
-  private bucketKeys: number[] = [];
+  /** Enemies sorted into CELL-sized squares, rebuilt each step (see crowd.ts). */
+  private grid = new CrowdGrid<Mob>(CELL);
+  /** True while the grid matches enemy positions (inside updateBullets), so area hits can use it. */
+  private gridLive = false;
+  private maxMobR = 0;
+  private bulletSlots = new FreeSlots();
+  private pickSlots = new FreeSlots();
+  /** Wrecks and pylons never move in a sector: index them once, look up one cell per enemy. */
+  private wreckGrid = new StaticGrid<Wreck>(CELL);
   private sparkQueue: Fx[] = [];
   private sparkGroups = new Map<string, Fx[]>();
   private sparkKeys: string[] = [];
@@ -604,6 +609,8 @@ export class Combat {
 
   private seedWrecks() {
     this.wrecks = sectorLayout(this.sector, this.px, this.py, WORLD);
+    // pad covers the biggest hull (40) plus the push from an earlier wreck in the same step
+    this.wreckGrid.build(this.wrecks, 128);
   }
 
   /** Scripted pacing beats (see levels.ts): guaranteed elites and swarm surges. */
@@ -686,7 +693,7 @@ export class Combat {
       }
       if (!best) continue;
       const a = Math.atan2(best.y - d.y, best.x - d.x);
-      const b = this.bullets.find((x) => !x.alive);
+      const b = this.bulletSlots.take(this.bullets);
       if (!b) continue;
       b.alive = true; b.x = d.x; b.y = d.y; b.vx = Math.cos(a) * 640; b.vy = Math.sin(a) * 640;
       b.r = 4; b.dmg = stats.dmg * 0.5; b.life = 0.6; b.pierce = 0; b.friendly = true; b.homing = 0;
@@ -695,13 +702,16 @@ export class Combat {
   }
 
   /** Hold enemy centers below the nameplate so they are not drawn through the readout. */
-  private keepBelowReadout(m: Mob) {
+  private keepBelowReadout(m: Mob, minY = this.readoutMinY()) {
+    if (m.y < minY) m.y = minY;
+  }
+
+  /** Lowest world y an enemy center may sit at (reads the canvas size, so call once per step). */
+  private readoutMinY(): number {
     const h = this.canvas.clientHeight;
     const w = this.canvas.clientWidth;
-    if (h < 48) return;
-    const band = readoutBand(w, h);
-    const minY = this.camY + (band - h / 2);
-    if (m.y < minY) m.y = minY;
+    if (h < 48) return -Infinity;
+    return this.camY + (readoutBand(w, h) - h / 2);
   }
 
   private makeElite(m: Mob, mod: string) {
@@ -713,19 +723,10 @@ export class Combat {
   }
 
   private rebuildBuckets() {
-    for (let i = 0; i < this.bucketKeys.length; i++) this.buckets.get(this.bucketKeys[i]!)!.length = 0;
-    this.bucketKeys.length = 0;
-    for (const m of this.mobs) {
-      if (!m.alive) continue;
-      const k = hash(m.x, m.y);
-      let b = this.buckets.get(k);
-      if (!b) {
-        b = [];
-        this.buckets.set(k, b);
-      }
-      if (b.length === 0) this.bucketKeys.push(k);
-      b.push(m);
-    }
+    this.grid.rebuild(this.mobs);
+    let r = 0;
+    for (const m of this.mobs) if (m.alive && m.r > r) r = m.r;
+    this.maxMobR = r;
   }
 
   private resize = () => {
@@ -839,6 +840,23 @@ export class Combat {
       god: (v: boolean) => { this.godMode = v; },
       killBosses: () => { for (const m of this.mobs) if (m.alive && m.boss) this.killMob(m, 0, 0); },
       kill: () => { this.hp = 0; this.finish(false); },
+      setPerk: (id: string, n: number) => { this.perks[id as PerkId] = n; },
+      // enemy count the spawner believes is alive vs the real count (they should match)
+      trash: () => ({ counted: this.aliveTrash, real: this.mobs.filter((m) => m.alive && !m.boss).length }),
+      /** Run `n` sim steps + draws back to back and report CPU ms per step and per draw. */
+      benchSteps: (n: number) => {
+        let sim = 0;
+        let draw = 0;
+        for (let i = 0; i < n; i++) {
+          const t0 = performance.now();
+          this.step(STEP);
+          const t1 = performance.now();
+          this.draw();
+          draw += performance.now() - t1;
+          sim += t1 - t0;
+        }
+        return { stepMs: sim / n, drawMs: draw / n, mobs: this.mobs.filter((m) => m.alive).length, bullets: this.bullets.filter((b) => b.alive).length };
+      },
     });
   }
   private godMode = false;
@@ -1270,6 +1288,7 @@ export class Combat {
 
   /** Nearest alive mob other than `exclude`, within `maxDist` of (x, y) — arc-weapon chain targeting. */
   private nearestMobExcept(exclude: Mob, x: number, y: number, maxDist: number): Mob | null {
+    if (this.gridLive) return this.grid.nearest(x, y, maxDist, exclude);
     let best: Mob | null = null;
     let bd = maxDist * maxDist;
     for (const m of this.mobs) {
@@ -1304,7 +1323,7 @@ export class Combat {
     };
     // lat: sideways barrel offset (px) so twin guns fire parallel to the aim line, not at an angle
     const fireOne = (ang: number, speed: number, r: number, life: number, extra = 0, forceExplode = 0, lat = 0) => {
-      const b = this.bullets.find((x) => !x.alive);
+      const b = this.bulletSlots.take(this.bullets);
       this.lastBullet = b ?? null;
       if (!b) return;
       b.alive = true;
@@ -1410,7 +1429,7 @@ export class Combat {
       const a = this.time * 2.4 + (d * Math.PI * 2) / drones;
       const ox = this.px + Math.cos(a) * 42;
       const oy = this.py + Math.sin(a) * 42;
-      const b = this.bullets.find((x) => !x.alive);
+      const b = this.bulletSlots.take(this.bullets);
       if (!b) continue;
       b.alive = true;
       b.x = ox;
@@ -1552,7 +1571,7 @@ export class Combat {
   }
 
   private spawnFriendly(x: number, y: number, ang: number, speed: number, r: number, dmg: number, life: number, pierce: number, explode: number, color: string) {
-    const b = this.bullets.find((q) => !q.alive);
+    const b = this.bulletSlots.take(this.bullets);
     if (!b) return;
     b.alive = true;
     b.x = x;
@@ -1706,11 +1725,16 @@ export class Combat {
     if (!boss && m.kind !== "charger") m.special = 0;
     if (m.elite) this.aliveElites += 1;
     if (!boss) this.keepBelowReadout(m);
+    if (this.gridLive) {
+      // spawned mid bullet pass (splitters): make it findable like it was in the pool scan
+      this.grid.insert(m);
+      if (m.r > this.maxMobR) this.maxMobR = m.r;
+    }
     return m;
   }
 
   private enemyShot(x: number, y: number, ang: number, sp: number, r: number, dmg: number, homing = 0, color = "#e07060") {
-    const b = this.bullets.find((q) => !q.alive);
+    const b = this.bulletSlots.take(this.bullets);
     if (!b) return;
     b.alive = true; b.x = x; b.y = y;
     b.vx = Math.cos(ang) * sp; b.vy = Math.sin(ang) * sp;
@@ -1805,7 +1829,8 @@ export class Combat {
 
   private updateMobs(dt: number, _ax: number, _ay: number) {
     this.rebuildBuckets();
-    const buckets = this.buckets;
+    const grid = this.grid;
+    const minY = this.readoutMinY();
     for (const m of this.mobs) {
       if (!m.alive) continue;
       m.flash = Math.max(0, m.flash - dt * 6);
@@ -1927,7 +1952,7 @@ export class Combat {
       const cy = Math.floor(m.y / CELL);
       for (let ox = -1; ox <= 1; ox++) {
         for (let oy = -1; oy <= 1; oy++) {
-          const list = buckets.get((cx + ox) * 73856093 ^ (cy + oy) * 19349663);
+          const list = grid.at(cx + ox, cy + oy);
           if (!list) continue;
           for (const o of list) {
             if (o === m) continue;
@@ -1953,8 +1978,10 @@ export class Combat {
       }
       m.x += m.vx * dt;
       m.y += m.vy * dt;
-      this.keepBelowReadout(m);
-      for (const w of this.wrecks) {
+      this.keepBelowReadout(m, minY);
+      const wrecks = this.wreckGrid.near(m.x, m.y);
+      for (let wi = 0; wi < wrecks.length; wi++) {
+        const w = wrecks[wi]!;
         const wx = m.x - w.x;
         const wy = m.y - w.y;
         const min = m.r + w.r;
@@ -1971,7 +1998,7 @@ export class Combat {
       }
       if (m.fireCd <= 0 && (m.kind === "walker" || m.kind === "crawler" || m.kind === "titan" || m.kind === "ace") && dist < 620) {
         m.fireCd = m.boss ? 1.05 : m.kind === "crawler" ? 2.2 : 1.7;
-        const b = this.bullets.find((x) => !x.alive);
+        const b = this.bulletSlots.take(this.bullets);
         if (b) {
           b.alive = true;
           b.x = m.x;
@@ -1994,10 +2021,15 @@ export class Combat {
 
   private updateBullets(dt: number) {
     this.rebuildBuckets();
+    this.gridLive = true;
+    // Homing shots all steer at the enemy nearest the player: find it once per step
+    // (and again only if it dies), not once per shot.
+    let homeOn: Mob | null | undefined;
     for (const b of this.bullets) {
       if (!b.alive) continue;
       if (b.homing > 0 && b.friendly) {
-        const n = this.nearestMob();
+        if (homeOn === undefined || (homeOn && !homeOn.alive)) homeOn = this.nearestMob();
+        const n = homeOn;
         if (n) {
           const dx = n.x - b.x;
           const dy = n.y - b.y;
@@ -2044,7 +2076,7 @@ export class Combat {
         let hit = false;
         for (let ox = -1; ox <= 1 && !hit; ox++) {
           for (let oy = -1; oy <= 1 && !hit; oy++) {
-            const list = this.buckets.get((cx + ox) * 73856093 ^ (cy + oy) * 19349663);
+            const list = this.grid.at(cx + ox, cy + oy);
             if (!list) continue;
             for (const m of list) {
           if (!m.alive) continue;
@@ -2093,6 +2125,7 @@ export class Combat {
         }
       }
     }
+    this.gridLive = false;
   }
 
   private registerCombo() {
@@ -2215,12 +2248,15 @@ export class Combat {
   }
 
   private hurtCircle(x: number, y: number, r: number, dmg: number, flash: boolean) {
-    for (const m of this.mobs) {
-      if (!m.alive) continue;
+    const hit = (m: Mob) => {
+      if (!m.alive) return;
       const dx = m.x - x;
       const dy = m.y - y;
       if (dx * dx + dy * dy < (r + m.r) * (r + m.r)) this.hurtMob(m, dmg, 0, false, true);
-    }
+    };
+    // inside the bullet pass the grid is current: only look at nearby squares
+    if (this.gridLive) this.grid.forEachNear(x, y, r + this.maxMobR, hit);
+    else for (const m of this.mobs) hit(m);
     if (flash) this.burst(x, y, 18, "#e8e0c8");
   }
 
@@ -2235,7 +2271,7 @@ export class Combat {
   }
 
   private drop(kind: Pick["kind"], x: number, y: number, value: number, floor?: Pick["floor"]) {
-    const p = this.picks.find((q) => !q.alive);
+    const p = this.pickSlots.take(this.picks);
     if (!p && kind === "xp") {
       // pool full: fold into the farthest gem so XP is never lost
       let far: Pick | null = null;
