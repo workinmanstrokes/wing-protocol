@@ -418,7 +418,6 @@ export class Combat {
   private gridLive = false;
   private maxMobR = 0;
   private bulletSlots = new FreeSlots();
-  private mobSlots = new FreeSlots();
   private pickSlots = new FreeSlots();
   /** Wrecks and pylons never move in a sector: index them once, look up one cell per enemy. */
   private wreckGrid = new StaticGrid<Wreck>(CELL);
@@ -1655,7 +1654,7 @@ export class Combat {
 
   private spawnMob(boss: boolean, kindOverride?: string, at?: { x: number; y: number }, force = false): Mob | undefined {
     if (!boss && !force && this.aliveTrash >= aliveCap(this.sector, this.time, this.surgeT > 0)) return undefined;
-    const m = this.mobSlots.take(this.mobs);
+    const m = this.mobs.find((x) => !x.alive);
     if (!m) return undefined;
     if (!boss) this.aliveTrash += 1;
     const ang = Math.random() * Math.PI * 2;
