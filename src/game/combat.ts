@@ -839,6 +839,23 @@ export class Combat {
       god: (v: boolean) => { this.godMode = v; },
       killBosses: () => { for (const m of this.mobs) if (m.alive && m.boss) this.killMob(m, 0, 0); },
       kill: () => { this.hp = 0; this.finish(false); },
+      setPerk: (id: string, n: number) => { this.perks[id as PerkId] = n; },
+      // enemy count the spawner believes is alive vs the real count (they should match)
+      trash: () => ({ counted: this.aliveTrash, real: this.mobs.filter((m) => m.alive && !m.boss).length }),
+      /** Run `n` sim steps + draws back to back and report CPU ms per step and per draw. */
+      benchSteps: (n: number) => {
+        let sim = 0;
+        let draw = 0;
+        for (let i = 0; i < n; i++) {
+          const t0 = performance.now();
+          this.step(STEP);
+          const t1 = performance.now();
+          this.draw();
+          draw += performance.now() - t1;
+          sim += t1 - t0;
+        }
+        return { stepMs: sim / n, drawMs: draw / n, mobs: this.mobs.filter((m) => m.alive).length, bullets: this.bullets.filter((b) => b.alive).length };
+      },
     });
   }
   private godMode = false;
