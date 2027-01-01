@@ -444,6 +444,21 @@ export class GameAudio {
     this.play("slam");
   }
 
+  /** The dash borrows the skill whoosh, pitched up and quieter in length. */
+  dash() {
+    this.play("skill", { rate: 1.7 });
+  }
+
+  private grazeT = 0;
+
+  /** Near-miss tick, at most one every 70 ms so a dense volley stays crisp. */
+  graze() {
+    const now = this.ctx?.currentTime ?? 0;
+    if (now - this.grazeT < 0.07) return;
+    this.grazeT = now;
+    this.play("pickup_xp", { rate: 1.9 });
+  }
+
   private uiHold = 0;
 
   ui(kind: UiSound = "click") {

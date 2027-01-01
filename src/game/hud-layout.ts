@@ -19,7 +19,7 @@ export function isLandscape(w: number, h: number): boolean {
 
 /**
  * Screen-space band reserved for the nameplate and the timer. Enemy centers
- * are held at or below this line so they are not drawn through the readout.
+ * above this line are hidden by the readout, so they get an edge marker instead.
  */
 export function readoutBand(w: number, h: number): number {
   return isLandscape(w, h) ? 96 : 120;
@@ -51,6 +51,12 @@ export function comboPopupRect(w: number, h: number): Rect {
   const top = landscape ? 132 : 164;
   const cx = landscape ? w * 0.4 : w * 0.5;
   return { x: cx - width / 2, y: top, w: width, h: height };
+}
+
+/** Boss name and hull bar: under the hull readout, stopping short of the minimap. */
+export function bossBarRect(w: number, h: number): Rect {
+  if (isLandscape(w, h)) return { x: 12, y: 102, w: Math.min(260, w * 0.3), h: 26 };
+  return { x: 12, y: 126, w: w - 12 - 128, h: 26 };
 }
 
 /** Visible MOVE / AIM sticks plus the catch band they travel in. */

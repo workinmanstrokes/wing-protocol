@@ -36,7 +36,7 @@ export const MECHS: MechDef[] = [
     unlockCost: 800,
     color: "#c4453a",
     accent: "#e8dcc8",
-    stats: { hp: 150, speed: 176, fireRate: 11, damage: 7, range: 430 },
+    stats: { hp: 150, speed: 176, fireRate: 11, damage: 9, range: 430 },
     weapon: "gatling",
     skill: {
       name: "Anchor Barrage",
@@ -57,7 +57,7 @@ export const MECHS: MechDef[] = [
     unlockCost: 1200,
     color: "#1a1c22",
     accent: "#3aff7a",
-    stats: { hp: 110, speed: 236, fireRate: 3.2, damage: 38, range: 150 },
+    stats: { hp: 110, speed: 236, fireRate: 3.2, damage: 52, range: 190 },
     weapon: "melee",
     skill: {
       name: "Phase Step",
@@ -99,7 +99,7 @@ export const MECHS: MechDef[] = [
     unlockCost: 2000,
     color: "#2d6b4a",
     accent: "#8ae0ff",
-    stats: { hp: 118, speed: 220, fireRate: 4.2, damage: 14, range: 380 },
+    stats: { hp: 118, speed: 220, fireRate: 4.2, damage: 20, range: 400 },
     weapon: "fang",
     skill: {
       name: "Fang Orbit",
@@ -141,7 +141,7 @@ export const MECHS: MechDef[] = [
     unlockCost: 3200,
     color: "#5c5a48",
     accent: "#7ae070",
-    stats: { hp: 132, speed: 182, fireRate: 1.6, damage: 30, range: 420 },
+    stats: { hp: 132, speed: 182, fireRate: 1.6, damage: 36, range: 420 },
     weapon: "mortar",
     skill: {
       name: "Mine Fan",
@@ -162,7 +162,7 @@ export const MECHS: MechDef[] = [
     unlockCost: 4000,
     color: "#f0ece0",
     accent: "#5ae0ff",
-    stats: { hp: 128, speed: 200, fireRate: 2.8, damage: 24, range: 260 },
+    stats: { hp: 128, speed: 200, fireRate: 2.8, damage: 28, range: 300 },
     weapon: "lance",
     skill: {
       name: "Sanctum",
@@ -186,7 +186,7 @@ export const MECHS: MechDef[] = [
     unlockCost: 0,
     color: "#e8dcc0",
     accent: "#ffb347",
-    stats: { hp: 104, speed: 222, fireRate: 2.6, damage: 13, range: 400 },
+    stats: { hp: 104, speed: 222, fireRate: 2.6, damage: 19, range: 400 },
     weapon: "mote",
     skill: {
       name: "Lure Lamp",
@@ -279,6 +279,35 @@ export const PERK_MAP: Record<PerkId, PerkDef> = Object.fromEntries(
   PERKS.map((p) => [p.id, p]),
 ) as Record<PerkId, PerkDef>;
 
+export interface EvolutionDef {
+  id: string;
+  name: string;
+  need: Partial<Record<PerkId, number>>;
+  desc: string;
+}
+
+/** Two perks at rank 2 fuse into an evolution. Shown on the perk cards. */
+export const EVOLUTIONS: EvolutionDef[] = [
+  { id: "railstorm", name: "Railstorm", need: { pierce: 2, fork: 2 }, desc: "Shots pierce +2 and hit 25% harder." },
+  { id: "nova", name: "Nova Rounds", need: { explosive: 2, crit: 2 }, desc: "Crits detonate in a wide blast." },
+  { id: "hive", name: "Hive Swarm", need: { drone: 2, overclock: 2 }, desc: "+2 drones with homing fire." },
+  { id: "bloodline", name: "Bloodline Reactor", need: { vampire: 2, repair: 2 }, desc: "Siphon x2, kills drop repair cells." },
+  { id: "tempest", name: "Tempest Field", need: { static: 2, haste: 2 }, desc: "Static field doubles in size and power." },
+];
+
+/** The evolution a perk feeds (each perk feeds at most one), with progress after taking `taken` more ranks. */
+export function evolutionFor(id: PerkId, owned: Partial<Record<PerkId, number>>, taken = 1) {
+  const evo = EVOLUTIONS.find((e) => e.need[id] !== undefined);
+  if (!evo) return null;
+  const parts = (Object.entries(evo.need) as [PerkId, number][]).map(([perk, need]) => ({
+    perk,
+    need,
+    have: Math.min(need, (owned[perk] ?? 0) + (perk === id ? taken : 0)),
+  }));
+  const before = parts.every((p) => (owned[p.perk] ?? 0) >= p.need);
+  return { evo, parts, completes: !before && parts.every((p) => p.have >= p.need), owned: before };
+}
+
 const RARITY_WEIGHT = [
   { r: "common" as const, w: 54 },
   { r: "rare" as const, w: 28 },
@@ -305,5 +334,7 @@ export function rollGear(rng: () => number, floor?: Rarity): GearItem {
 }
 
 export function xpForLevel(level: number): number {
-  return Math.round(10 + level * 7 + level * level * 0.35);
+  // the first upgrades come fast so a run starts changing within seconds
+  const opening = [6, 12, 20, 30][level - 1];
+  return opening ?? Math.round(10 + level * 7 + level * level * 0.35);
 }

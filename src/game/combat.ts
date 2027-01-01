@@ -1,4 +1,9 @@
-import { MECH_MAP, PERKS, WORLD, xpForLevel, rollGear } from "./data";
+import { EVOLUTIONS, MECH_MAP, PERKS, WORLD, xpForLevel, rollGear } from "./data";
+import { CAMP, stepCamp } from "./anti-camp";
+import { OVERDRIVE, overdriveNeed } from "./overdrive";
+import { DASH, GRAZE_CHARGE, dashAngle, isGraze } from "./dash";
+import { entryPoint, inView as seenIn, viewZoom, type View } from "./view";
+import { buzz } from "./haptics";
 import { GameAudio } from "./audio";
 import { GameInput } from "./input";
 import { AUTO_TURN_RATE, THUMB_ASSIST, angleDiff, applyAimAssist, getAimAssistPref, pickAutoTarget, smoothAim } from "./aim";
@@ -17,13 +22,16 @@ import {
   weaponDamageMul,
 } from "./abilities";
 import { mechArtVersion } from "./mech-art";
+import { drawDecals } from "./ground";
 import { PACE_EVENTS, paceMultiplier, sectorLayout, type ObstacleKind } from "./levels";
-import { clampThreatMark, minimapCenter, readoutBand } from "./hud-layout";
+import { bossBarRect, clampThreatMark, minimapCenter, pointInRect, readoutBand } from "./hud-layout";
 import {
   aliveCap,
   baseSpawnInterval,
   randomEliteChance,
+  sectorHullMul,
   sectorIncomingMul,
+  packSize,
   swarmExtras,
   trashKind,
   TRASH_STATS,
@@ -67,6 +75,17 @@ function rimDisc(color: string) {
   });
 }
 
+/** Explosions take the colour of what blew up, so a busy screen still says what died. */
+function enemyBlast(kind: string): string {
+  switch (kind) {
+    case "swarm": return "#ff6ab8";
+    case "walker": return "#b8ff5a";
+    case "sniper": return "#b07aff";
+    case "shielder": return "#6ac8ff";
+    default: return "#ff8a3c";
+  }
+}
+
 function eyePip(color: string) {
   return cachedSprite(`eyepip:${color}`, 16, (ctx) => {
     ctx.fillStyle = color;
@@ -82,11 +101,19 @@ const MAX_FX = 900;
 const MAX_FLOAT = 64;
 const MAX_RING = 48;
 const COMBO_WINDOW = 2.4;
-const COMBO_TRIGGER = 8;
-const OVERDRIVE_TIME = 5.5;
+/** Seconds the last moment plays (blast or lift-off) before the results screen. */
+const OUTRO_TIME = 1.25;
+/** Canvas text matches the HUD type. */
+const FONT = '"Rajdhani", "Segoe UI", system-ui, sans-serif';
+const BOSS_NAMES: Record<string, string> = { titan: "Titan", ace: "Ace", warden: "Core Warden" };
 const TITAN_TELEGRAPH = 0.9;
 const ACE_DASH_TIME = 0.38;
 const CELL = 96;
+/** Seconds of full-damage budget in one boss: the shortest fight a strong build normally gets. */
+const BOSS_MIN_FIGHT = 13;
+/** Art drawn larger than the hitbox, to make up for the wider camera. Shots stay forgiving to dodge. */
+const MOB_ART = 1.28;
+const MECH_ART = 1.22;
 
 type Bullet = {
   alive: boolean;
@@ -112,6 +139,8 @@ type Bullet = {
    * not skipped by rounds that spawn past it. Cleared on the round's first update.
    */
   launch: boolean;
+  /** Already paid out as a near miss. */
+  grazed: boolean;
   ox: number;
   oy: number;
 };
@@ -148,6 +177,13 @@ type Mob = {
   venom: number;
   venomDps: number;
   venomAcc: number;
+  /** Knockback velocity, decays fast. */
+  kx: number;
+  ky: number;
+  /** Shots fired: odd ones lead the player. */
+  volley: number;
+  /** Boss only: damage it will take at full value right now. Refills over time. */
+  armor: number;
 };
 
 type ZoneKind = "net" | "mine" | "ribbon" | "scorch";
@@ -171,11 +207,11 @@ type Uplink = { active: boolean; x: number; y: number; r: number; progress: numb
 
 export const SECTORS = [
   { name: "SECTOR 1 · OUTER YARD", floor: "#14151a", grid: "94,200,232", hazard: 0, gradeTint: "rgba(70,140,170,0.18)",
-    tex: { base: "#15171c", panel: "#262a33", line: "#0b0c0f", accent: "#5ec8e8", seed: 11 } },
+    tex: { base: "#1f2a33", panel: "#425868", line: "#10161b", accent: "#5ec8e8", seed: 11 } },
   { name: "SECTOR 2 · ION STORM", floor: "#141822", grid: "143,208,255", hazard: 2.0, gradeTint: "rgba(90,120,220,0.22)",
-    tex: { base: "#131826", panel: "#243049", line: "#090c14", accent: "#8fd0ff", seed: 23 } },
-  { name: "SECTOR 3 · REACTOR CORE", floor: "#1c1414", grid: "232,120,90", hazard: 1.5, gradeTint: "rgba(220,90,50,0.22)",
-    tex: { base: "#1c1412", panel: "#3a2420", line: "#0e0807", accent: "#ff7a4a", seed: 37 } },
+    tex: { base: "#1d2142", panel: "#3d4680", line: "#0d1022", accent: "#9ab4ff", seed: 23 } },
+  { name: "SECTOR 3 · REACTOR CORE", floor: "#1c1414", grid: "232,120,90", hazard: 1.5, gradeTint: "rgba(220,90,50,0.12)",
+    tex: { base: "#211c26", panel: "#4b3c4a", line: "#0f0b12", accent: "#ff7a4a", seed: 37 } },
 ] as const;
 const SECTOR_LEN = 100;
 /** Tight raster boxes per enemy sprite: smaller boxes = less overdraw on phones. */
@@ -185,13 +221,6 @@ const MOB_BOX: Record<string, number> = {
 const BOSS_TIMES = [88, 188, 270];
 const UPLINK_TIMES = [40, 140, 228];
 const ELITE_MODS = ["swift", "armored", "volatile", "regen", "splitter"] as const;
-export const EVOLUTIONS = [
-  { id: "railstorm", name: "Railstorm", need: { pierce: 2, fork: 2 }, desc: "Shots pierce +2 and hit 25% harder." },
-  { id: "nova", name: "Nova Rounds", need: { explosive: 2, crit: 2 }, desc: "Crits detonate in a wide blast." },
-  { id: "hive", name: "Hive Swarm", need: { drone: 2, overclock: 2 }, desc: "+2 drones with homing fire." },
-  { id: "bloodline", name: "Bloodline Reactor", need: { vampire: 2, repair: 2 }, desc: "Siphon x2, kills drop repair cells." },
-  { id: "tempest", name: "Tempest Field", need: { static: 2, haste: 2 }, desc: "Static field doubles in size and power." },
-] as const;
 
 type Pick = {
   alive: boolean;
@@ -205,7 +234,7 @@ type Pick = {
 
 type Fx = {
   alive: boolean;
-  kind: number; // 0 spark, 1 ember, 2 smoke, 3 debris
+  kind: number; // 0 spark, 1 ember, 2 smoke, 3 debris, 4 dash afterimage
   rot: number;
   vr: number;
   x: number;
@@ -259,7 +288,7 @@ type Wing = {
 
 export type CombatHooks = {
   onHud: (h: HudState) => void;
-  onLevelUp: (choices: PerkId[]) => void;
+  onLevelUp: (choices: PerkId[], owned: Partial<Record<PerkId, number>>) => void;
   onOver: (r: RunResult) => void;
   onQuality?: (q: Quality) => void;
 };
@@ -384,6 +413,17 @@ export class Combat {
   } | null = null;
   private camX = WORLD / 2;
   private camY = WORLD / 2;
+  /** Camera scale and the world box it shows (see view.ts). */
+  private zoom = 1;
+  private view: View = { cx: WORLD / 2, cy: WORLD / 2, hw: 400, hh: 400 };
+  /** Hostiles on screen this step: the only ones guns and wingmen may pick. */
+  private seen: Mob[] = [];
+  private dashT = 0;
+  private dashCd = 0;
+  private dashA = 0;
+  private grazes = 0;
+  private scorch: { x: number; y: number; r: number; a: number }[] = [];
+  private scorchIdx = 0;
   private camVX = 0;
   private camVY = 0;
   /** Camera of the last drawn frame (interpolated, no shake): what the player sees under the cursor. */
@@ -430,14 +470,14 @@ export class Combat {
   private bullets = pool(MAX_BULLET, () => ({
     alive: false, x: 0, y: 0, vx: 0, vy: 0, r: 4, dmg: 1, life: 1, pierce: 0,
     friendly: true, homing: 0, explode: 0, color: "#9fd", crit: false, chain: 0, ret: 0,
-    launch: false, ox: 0, oy: 0,
+    launch: false, ox: 0, oy: 0, grazed: false,
   }));
   private mobs = pool(MAX_ENEMY, () => ({
     alive: false, kind: "drone", x: 0, y: 0, vx: 0, vy: 0, r: 14, hp: 1, maxHp: 1,
     speed: 40, baseSpeed: 40, dmg: 8, xp: 1, fireCd: 0, flash: 0, boss: false, touchCd: 0,
     special: 0, telegraph: 0, dashT: 0, dashDX: 0, dashDY: 0,
     elite: "", phase: 0, shieldHp: 0, shieldMax: 0, aimX: 0, aimY: 0,
-    venom: 0, venomDps: 0, venomAcc: 0,
+    venom: 0, venomDps: 0, venomAcc: 0, kx: 0, ky: 0, volley: 0, armor: 0,
   }));
   private picks: Pick[] = pool(MAX_PICK, () => ({
     alive: false,
@@ -483,6 +523,14 @@ export class Combat {
   private comboCount = 0;
   private comboTimer = 0;
   private overdriveT = 0;
+  private odCharge = 0;
+  private camp = { x: WORLD / 2, y: WORLD / 2, t: 0 };
+  private campWarned = false;
+  private waveIdx = 0;
+  private held = false;
+  private outroT = 0;
+  private result: RunResult | null = null;
+  private killBurst = 0;
   private announceText = "";
   private announceT = 0;
   private momentumT = 0;
@@ -544,7 +592,7 @@ export class Combat {
     this.input = input;
     this.audio = audio;
     this.hooks = hooks;
-    this.mechId = save.selected;
+    this.mechId = (import.meta.env.DEV && (window as { __forceMech?: MechId }).__forceMech) || save.selected;
     const inv = save.inventory;
     this.gear = SLOTS
       .map((s) => inv.find((g) => g.id === save.equipped[s]))
@@ -574,6 +622,7 @@ export class Combat {
     this.camY = this.py;
     this.viewCamX = this.prevCamX = this.camX;
     this.viewCamY = this.prevCamY = this.camY;
+    this.updateView();
     this.prevPx = this.px;
     this.prevPy = this.py;
     for (let i = 0; i < WINGMEN; i++) {
@@ -632,9 +681,10 @@ export class Combat {
         this.surgeT = e.dur ?? 8;
         this.announce(this.time > 280 ? "FINAL STAND · HOLD OUT" : "SWARM SURGE", 2);
         this.audio.alert();
-        for (let i = 0; i < 4; i++) {
-          const a = (i / 4) * Math.PI * 2 + Math.random();
-          this.spawnMob(false, "swarm", { x: this.px + Math.cos(a) * 560, y: this.py + Math.sin(a) * 560 });
+        const n = 10 + this.sector * 4;
+        const a0 = Math.random() * Math.PI * 2;
+        for (let i = 0; i < n; i++) {
+          this.spawnMob(false, "swarm", entryPoint(this.view, a0 + (i / n) * Math.PI * 2, 50, WORLD), true);
         }
       }
     }
@@ -701,17 +751,48 @@ export class Combat {
     }
   }
 
-  /** Hold enemy centers below the nameplate so they are not drawn through the readout. */
-  private keepBelowReadout(m: Mob, minY = this.readoutMinY()) {
-    if (m.y < minY) m.y = minY;
+  /** Authored waves for runs without the sortie timeline (First Sortie). */
+  private runWaves() {
+    const waves = this.cfg.waves;
+    if (!waves) return;
+    while (this.waveIdx < waves.length && this.time >= waves[this.waveIdx]!.t) {
+      const w = waves[this.waveIdx]!;
+      this.waveIdx += 1;
+      if (this.time - w.t > 3) continue; // skipped over (debug skipTo)
+      const a0 = Math.random() * Math.PI * 2;
+      for (let i = 0; i < w.n; i++) {
+        let x: number;
+        let y: number;
+        if (w.form === "ring") {
+          const a = a0 + (i / w.n) * Math.PI * 2;
+          ({ x, y } = entryPoint(this.view, a, 50, WORLD));
+        } else {
+          const side = (i - (w.n - 1) / 2) * 62;
+          const e = entryPoint(this.view, a0, 60, WORLD);
+          x = e.x - Math.sin(a0) * side;
+          y = e.y + Math.cos(a0) * side;
+        }
+        const m = this.spawnMob(false, w.kind, { x, y }, true);
+        if (m && w.elite) this.makeElite(m, w.elite);
+      }
+      if (w.say) {
+        this.announce(w.say, 1.8);
+        this.audio.alert();
+      }
+    }
   }
 
-  /** Lowest world y an enemy center may sit at (reads the canvas size, so call once per step). */
-  private readoutMinY(): number {
-    const h = this.canvas.clientHeight;
-    const w = this.canvas.clientWidth;
-    if (h < 48) return -Infinity;
-    return this.camY + (readoutBand(w, h) - h / 2);
+  /** Artillery ranges anyone who parks. Holding an uplink is a reason to stay, so it is exempt. */
+  private updateCamp(dt: number) {
+    const u = this.uplink;
+    const holding = u.active && Math.hypot(this.px - u.x, this.py - u.y) < u.r + 20;
+    if (!stepCamp(this.camp, this.px, this.py, dt, holding || this.time < 4)) return;
+    this.spawnHazard(this.px, this.py, CAMP.blast, CAMP.delay, CAMP.dmg * this.cfg.enemyDmg, "#ff7a4a");
+    if (!this.campWarned) {
+      this.campWarned = true;
+      this.announce("ARTILLERY LOCK · MOVE", 1.8);
+      this.audio.alert();
+    }
   }
 
   private makeElite(m: Mob, mod: string) {
@@ -737,7 +818,18 @@ export class Combat {
     this.canvas.width = Math.max(1, Math.floor(w * dpr));
     this.canvas.height = Math.max(1, Math.floor(h * dpr));
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.updateView();
   };
+
+  private updateView() {
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    this.zoom = viewZoom(w, h);
+    this.view.cx = this.camX;
+    this.view.cy = this.camY;
+    this.view.hw = w / 2 / this.zoom;
+    this.view.hh = h / 2 / this.zoom;
+  }
 
   destroy() {
     this.running = false;
@@ -768,7 +860,13 @@ export class Combat {
     return this.quality;
   }
 
+  /** Freeze the fight without the pause menu (first-run briefing). */
+  hold(v: boolean) {
+    this.held = v;
+  }
+
   pause(v: boolean) {
+    if (this.over) return;
     this.paused = v;
     this.pushHud();
   }
@@ -809,18 +907,18 @@ export class Combat {
         aim: this.aim,
         fire: this.fireAim,
         manual: this.aimManual,
-        screen: { x: this.canvas.clientWidth / 2 + this.px - this.viewCamX, y: this.canvas.clientHeight / 2 + this.py - this.viewCamY },
+        screen: { x: this.canvas.clientWidth / 2 + (this.px - this.viewCamX) * this.zoom, y: this.canvas.clientHeight / 2 + (this.py - this.viewCamY) * this.zoom },
       }),
       setKeys: (codes: string[]) => this.input.setKeys(codes),
       state: () => ({
         time: this.time, hp: this.hp, kills: this.kills, level: this.level, sector: this.sector,
         mobs: this.mobs.filter((m) => m.alive).length, bosses: this.bosses, evo: [...this.evo],
-        uplinks: this.uplinksWon, over: this.over, quality: this.quality, fps: Math.round(this.gov.fps), leveling: this.leveling, paused: this.paused, hitstop: this.hitstop,
+        boss: this.mobs.find((m) => m.alive && m.boss)?.kind, uplinks: this.uplinksWon, grazes: this.grazes, dashCd: this.dashCd, seen: this.seen.length, perks: { ...this.perks }, over: this.over, quality: this.quality, fps: Math.round(this.gov.fps), leveling: this.leveling, paused: this.paused, hitstop: this.hitstop,
         skillCd: this.skillCd, skillMax: this.skillMax, mech: this.mechId, maxHp: this.maxHp,
         squad: this.squadOrder, wings: this.wings.map((w) => ({ x: w.x, y: w.y })), focus: !!this.focusTarget?.alive,
         autoLock: !!this.autoTarget?.alive,
         // player position in CSS px on the canvas (ignores screen shake); used by screenshot tooling
-        screen: { x: this.canvas.clientWidth / 2 + this.px - this.viewCamX, y: this.canvas.clientHeight / 2 + this.py - this.viewCamY },
+        screen: { x: this.canvas.clientWidth / 2 + (this.px - this.viewCamX) * this.zoom, y: this.canvas.clientHeight / 2 + (this.py - this.viewCamY) * this.zoom },
       }),
       setQuality: (v: QualityPref) => setQualityPref(v),
     };
@@ -843,6 +941,20 @@ export class Combat {
       setPerk: (id: string, n: number) => { this.perks[id as PerkId] = n; },
       // enemy count the spawner believes is alive vs the real count (they should match)
       trash: () => ({ counted: this.aliveTrash, real: this.mobs.filter((m) => m.alive && !m.boss).length }),
+      /** World snapshot for playtest bots: hostiles, their shots, blast circles and pickups. */
+      threats: () => ({
+        x: this.px, y: this.py,
+        mobs: this.mobs.filter((m) => m.alive).map((m) => ({ x: m.x, y: m.y, vx: m.vx, vy: m.vy, r: m.r, kind: m.kind, boss: m.boss, tele: m.telegraph, ax: m.aimX, ay: m.aimY })),
+        shots: this.bullets.filter((b) => b.alive && !b.friendly).map((b) => ({ x: b.x, y: b.y, vx: b.vx, vy: b.vy })),
+        blasts: this.hazards.filter((z) => z.alive).map((z) => ({ x: z.x, y: z.y, r: z.r, t: z.t })),
+        picks: this.picks.filter((p) => p.alive).map((p) => ({ x: p.x, y: p.y, kind: p.kind })),
+        uplink: this.uplink.active ? { x: this.uplink.x, y: this.uplink.y, r: this.uplink.r } : null,
+      }),
+      /** Fast-forward `n` sim steps without drawing (scripts/skill-gap.mjs). Call hold(true) first. */
+      tick: (n: number) => { for (let i = 0; i < n && !this.leveling && !this.over; i++) this.step(STEP); },
+      hold: (v: boolean) => this.hold(v),
+      offered: () => this.offered,
+      pick: (id: string) => this.choosePerk(id as PerkId),
       /** Run `n` sim steps + draws back to back and report CPU ms per step and per draw. */
       benchSteps: (n: number) => {
         let sim = 0;
@@ -860,6 +972,7 @@ export class Combat {
     });
   }
   private godMode = false;
+  private offered: PerkId[] = [];
 
   private announceMax = 2.4;
   private announce(text: string, t = 2.4) {
@@ -874,7 +987,9 @@ export class Combat {
     const dt = Math.min(0.1, rawDt);
     this.last = t;
     if (!this.paused && !this.leveling && !this.over) this.gov.tick(Math.min(0.25, rawDt), this.quality, this.qualityPref);
-    if (!this.paused && !this.leveling && !this.over) {
+    if (this.outroT > 0) this.stepOutro(dt);
+    else if (this.held) this.acc = 0;
+    else if (!this.paused && !this.leveling && !this.over) {
       if (this.hitstop > 0) this.hitstop -= dt;
       else {
         this.acc += dt;
@@ -913,6 +1028,11 @@ export class Combat {
     this.shield = Math.max(0, this.shield - dt);
     this.coils = Math.max(0, this.coils - dt);
     this.skillCd = Math.max(0, this.skillCd - dt);
+    this.dashT = Math.max(0, this.dashT - dt);
+    this.dashCd = Math.max(0, this.dashCd - dt);
+    this.updateView();
+    this.seen.length = 0;
+    for (const m of this.mobs) if (m.alive && seenIn(this.view, m.x, m.y, m.r * 0.5)) this.seen.push(m);
     this.tempoT = Math.max(0, this.tempoT - dt);
     this.braceT = Math.max(0, this.braceT - dt);
     this.rootT = Math.max(0, this.rootT - dt);
@@ -924,6 +1044,7 @@ export class Combat {
       if (this.bulwarkT <= 0) this.bulwarkReady = true;
     }
     this.fireCd = Math.max(0, this.fireCd - dt);
+    this.killBurst = Math.max(0, this.killBurst - dt * 14);
     this.trauma = Math.max(0, this.trauma - dt * 1.6);
     this.overdriveT = Math.max(0, this.overdriveT - dt);
     this.announceT = Math.max(0, this.announceT - dt);
@@ -942,7 +1063,7 @@ export class Combat {
       }
     }
 
-    const odMult = this.overdriveT > 0 ? 1.32 : 1;
+    const odMult = this.overdriveT > 0 ? OVERDRIVE.speed : 1;
     const momMult = this.momentumT > 0 ? 1 + 0.1 * (this.perks.momentum ?? 0) : 1;
     const hd = MECH_MAP[this.mechId].handling;
     const moveK = moveMul(this.mechId, { tempo: this.tempoT > 0, rooted: this.rootT > 0, sealed: this.moltenT > 0 });
@@ -963,6 +1084,24 @@ export class Combat {
     if (Math.hypot(this.pvx, this.pvy) < 0.5 && inputMag <= 0.05) {
       this.pvx = 0;
       this.pvy = 0;
+    }
+    if (act.dash && this.dashCd <= 0 && this.rootT <= 0) {
+      this.dashA = dashAngle(act.moveX, act.moveY, this.pvx, this.pvy, this.aim);
+      this.dashT = DASH.time;
+      this.dashCd = DASH.cooldown;
+      this.invuln = Math.max(this.invuln, DASH.invuln);
+      this.audio.dash();
+      buzz("dash");
+      this.spawnRing(this.px, this.py, 40, 0.25, MECH_MAP[this.mechId].accent, 2.5);
+    }
+    if (this.dashT > 0) {
+      this.pvx = Math.cos(this.dashA) * DASH.speed;
+      this.pvy = Math.sin(this.dashA) * DASH.speed;
+      const g = this.allocFx();
+      if (g) {
+        g.alive = true; g.kind = 4; g.x = this.px; g.y = this.py; g.vx = 0; g.vy = 0; g.vr = 0;
+        g.rot = this.aim; g.life = g.max = 0.22; g.size = 1; g.color = "#fff";
+      }
     }
     this.px += this.pvx * dt;
     this.py += this.pvy * dt;
@@ -987,7 +1126,7 @@ export class Combat {
     // Pointer aim on desktop counts as aiming, so mouse players keep full control.
     const autoOn = assist === "auto" && !act.hasAim;
     this.autoTarget = autoOn
-      ? pickAutoTarget(this.px, this.py, this.mobs, Math.max(320, stats.range * 1.3), this.autoTarget)
+      ? pickAutoTarget(this.px, this.py, this.seen, Math.max(320, stats.range * 1.3), this.autoTarget)
       : null;
     if (act.hasAim) {
       if (act.stickAim) {
@@ -996,8 +1135,8 @@ export class Combat {
       } else {
         // pointer: exact. Screen -> world through the camera the player is looking at
         // (last drawn frame), measured from the gun's true position.
-        const ax = this.viewCamX + (act.aimX - cssW / 2) - this.px;
-        const ay = this.viewCamY + (act.aimY - cssH / 2) - this.py;
+        const ax = this.viewCamX + (act.aimX - cssW / 2) / this.zoom - this.px;
+        const ay = this.viewCamY + (act.aimY - cssH / 2) / this.zoom - this.py;
         if (Math.hypot(ax, ay) > 4) aimAng = Math.atan2(ay, ax);
       }
       this.aimManual = true;
@@ -1021,9 +1160,9 @@ export class Combat {
     const fireAng = !this.aimManual
       ? aimAng
       : assist === "auto" && act.stickAim
-        ? applyAimAssist(aimAng, this.px, this.py, this.mobs, THUMB_ASSIST)
+        ? applyAimAssist(aimAng, this.px, this.py, this.seen, THUMB_ASSIST)
         : assist === "light" || assist === "auto"
-          ? applyAimAssist(aimAng, this.px, this.py, this.mobs)
+          ? applyAimAssist(aimAng, this.px, this.py, this.seen)
           : aimAng;
     this.fireAim = fireAng;
     const aimX = Math.cos(fireAng);
@@ -1058,7 +1197,7 @@ export class Combat {
     if (this.fireCd <= 0) {
       this.shoot(aimX, aimY);
       const slip = fireIntervalMul(this.mechId, Math.hypot(this.pvx, this.pvy), stats.speed);
-      this.fireCd = slip / (stats.fire * (this.overdriveT > 0 ? 1.4 : 1));
+      this.fireCd = slip / (stats.fire * (this.overdriveT > 0 ? OVERDRIVE.fire : 1));
     }
     if (act.skill && this.skillCd <= 0) this.castSkill(aimX, aimY);
     if (act.squad) this.setSquad(act.squad);
@@ -1097,6 +1236,8 @@ export class Combat {
       : bossAlive ? 0.7 : 1;
     const interval = baseSpawnInterval(intensity, this.sector) / (pace * this.cfg.spawnRate);
     if (this.cfg.scripted) this.runPaceEvents();
+    this.runWaves();
+    this.updateCamp(dt);
     this.updateSkills(dt);
     this.updateZones(dt);
     if (this.surgeT > 0) this.surgeT -= dt;
@@ -1107,8 +1248,13 @@ export class Combat {
         this.spawnAcc = 0;
         break;
       }
-      const n = this.sector > 0 ? 1 + (intensity > 0.4 ? 1 : 0) + (intensity > 0.75 ? 1 : 0) : 1;
-      for (let i = 0; i < n; i++) this.spawnMob(false);
+      // a pack walks in together from one side: a wall to cut a hole in, not static noise
+      const n = packSize(this.sector, this.time, Math.random());
+      const lead = this.spawnMob(false);
+      for (let i = 1; lead && i < n; i++) {
+        const kind = lead.kind === "swarm" ? "swarm" : "drone";
+        this.spawnMob(false, kind, { x: lead.x + (Math.random() - 0.5) * 110, y: lead.y + (Math.random() - 0.5) * 110 });
+      }
     }
     if (this.cfg.scripted) {
       if (this.bossIdx < BOSS_TIMES.length && this.time >= BOSS_TIMES[this.bossIdx]!) {
@@ -1129,6 +1275,7 @@ export class Combat {
       this.sector = sec;
       this.announce(SECTORS[sec]!.name, 2.8);
       this.seedWrecks();
+      this.scorch.length = 0;
       this.audio.alert();
       this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.1);
     }
@@ -1182,7 +1329,7 @@ export class Combat {
       if (this.announceT <= 0) this.announce("WINGMEN ONLINE", 2);
     }
     if (order === "focus") {
-      this.focusTarget = pickFocusTarget(this.px, this.py, fireAng, this.mobs, this.focusTarget, tune.range);
+      this.focusTarget = pickFocusTarget(this.px, this.py, fireAng, this.seen, this.focusTarget, tune.range);
     } else {
       this.focusTarget = null;
     }
@@ -1207,7 +1354,7 @@ export class Combat {
       w.fireCd -= dt;
       let target: Mob | null = null;
       if (order === "focus") target = this.focusTarget;
-      else if (order === "spread") target = nearestTarget(w.x, w.y, this.mobs, tune.range);
+      else if (order === "spread") target = nearestTarget(w.x, w.y, this.seen, tune.range);
       let shotAng = target ? Math.atan2(target.y - w.y, target.x - w.x) : fireAng;
       // lead a moving target a little so shots land on fast enemies
       if (target) {
@@ -1368,7 +1515,7 @@ export class Combat {
       const n = 5 + forks;
       for (let i = 0; i < n; i++) {
         const o = -arc + (arc * 2 * i) / (n - 1);
-        fireOne(baseAng + o, 420, 10, 0.16, stats.dmg * 0.2);
+        fireOne(baseAng + o, 420 * (stats.range / 150), 10, 0.16, stats.dmg * 0.2);
       }
     } else if (mech.weapon === "shotgun") {
       const pellets = 5 + forks;
@@ -1473,6 +1620,7 @@ export class Combat {
     const ang = Math.atan2(uy, ux);
     this.skillCd = this.skillMax;
     this.audio.skill();
+    buzz("skill");
     // a small kick, not a screen-filling shake
     this.trauma = Math.min(1, this.trauma + 0.12);
     const accent = MECH_MAP[id].accent;
@@ -1657,10 +1805,9 @@ export class Combat {
     const m = this.mobs.find((x) => !x.alive);
     if (!m) return undefined;
     if (!boss) this.aliveTrash += 1;
-    const ang = Math.random() * Math.PI * 2;
-    const dist = 520 + Math.random() * 180;
-    m.x = at ? at.x : this.px + Math.cos(ang) * dist;
-    m.y = at ? at.y : this.py + Math.sin(ang) * dist;
+    const entry = at ?? entryPoint(this.view, Math.random() * Math.PI * 2, 45 + Math.random() * 60, WORLD);
+    m.x = entry.x;
+    m.y = entry.y;
     m.x = Math.max(30, Math.min(WORLD - 30, m.x));
     m.y = Math.max(30, Math.min(WORLD - 30, m.y));
     const t = this.progress();
@@ -1674,7 +1821,7 @@ export class Combat {
       const kind: BossKind = (kindOverride as BossKind | undefined) ?? (["titan", "ace", "warden"] as const)[Math.min(2, this.bosses)]!;
       m.kind = kind;
       m.r = kind === "warden" ? 40 : kind === "ace" ? 28 : 36;
-      m.hp = (kind === "warden" ? 1500 : kind === "ace" ? 620 : 600) * scale * this.cfg.bossHp;
+      m.hp = (kind === "warden" ? 1900 : kind === "ace" ? 1350 : 600) * scale * this.cfg.bossHp;
       m.speed = kind === "ace" ? 150 : kind === "warden" ? 52 : 88;
       m.dmg = kind === "warden" ? 24 : kind === "ace" ? 22 : 26;
       m.xp = kind === "warden" ? 90 : 48;
@@ -1695,7 +1842,7 @@ export class Combat {
       m.kind = kind;
       const d = TRASH_STATS[kind as keyof typeof TRASH_STATS] ?? TRASH_STATS.drone;
       const speed = kind === "drone" ? 118 + t * 40 : kind === "swarm" ? 168 + t * 30 : d[2];
-      m.r = d[0]; m.hp = d[1] * scale; m.speed = speed; m.dmg = d[3] * (1 + t * 1.1); m.xp = d[4]; m.fireCd = d[5];
+      m.r = d[0]; m.hp = d[1] * scale * sectorHullMul(this.cfg.scripted ? this.sector : 0, this.time); m.speed = speed; m.dmg = d[3] * (1 + t * 1.1); m.xp = d[4]; m.fireCd = kind === "walker" || kind === "crawler" ? 0.5 + Math.random() * 0.9 : d[5];
       if (kind === "charger") m.special = 1.5 + Math.random() * 2;
       if (kind === "shielder") { m.shieldMax = 50 * scale; m.shieldHp = m.shieldMax; }
       const eliteChance = randomEliteChance(this.sector, t);
@@ -1714,6 +1861,9 @@ export class Combat {
     m.alive = true;
     m.vx = 0;
     m.vy = 0;
+    m.kx = 0;
+    m.ky = 0;
+    m.volley = Math.random() < 0.5 ? 1 : 0;
     m.flash = 0;
     m.venom = 0;
     m.venomDps = 0;
@@ -1724,7 +1874,6 @@ export class Combat {
     m.dashT = 0;
     if (!boss && m.kind !== "charger") m.special = 0;
     if (m.elite) this.aliveElites += 1;
-    if (!boss) this.keepBelowReadout(m);
     if (this.gridLive) {
       // spawned mid bullet pass (splitters): make it findable like it was in the pool scan
       this.grid.insert(m);
@@ -1739,7 +1888,7 @@ export class Combat {
     b.alive = true; b.x = x; b.y = y;
     b.vx = Math.cos(ang) * sp; b.vy = Math.sin(ang) * sp;
     b.r = r; b.dmg = dmg; b.life = 2.6; b.pierce = 0; b.friendly = false;
-    b.homing = homing; b.explode = 0; b.color = color; b.crit = false; b.chain = 0;
+    b.homing = homing; b.explode = 0; b.color = color; b.crit = false; b.chain = 0; b.grazed = false;
   }
 
   private bossPhase(m: Mob) {
@@ -1830,10 +1979,9 @@ export class Combat {
   private updateMobs(dt: number, _ax: number, _ay: number) {
     this.rebuildBuckets();
     const grid = this.grid;
-    const minY = this.readoutMinY();
     for (const m of this.mobs) {
       if (!m.alive) continue;
-      m.flash = Math.max(0, m.flash - dt * 6);
+      m.flash = Math.max(0, m.flash - dt * 1.7);
       m.touchCd = Math.max(0, m.touchCd - dt);
       if (m.venom > 0) {
         m.venom -= dt;
@@ -1851,8 +1999,21 @@ export class Combat {
       dx /= dist;
       dy /= dist;
 
-      if (m.boss) m.special -= dt;
-      let chaseSpeed = m.speed;
+      // left far behind: rejoin the hunt from a screen edge instead of trailing out of sight
+      if (!m.boss && !seenIn(this.view, m.x, m.y, 340)) {
+        const e = entryPoint(this.view, Math.random() * Math.PI * 2, 60, WORLD);
+        m.x = e.x;
+        m.y = e.y;
+        continue;
+      }
+      const onScreen = seenIn(this.view, m.x, m.y, 10);
+
+      if (m.boss) {
+        m.special -= dt;
+        m.armor = Math.min(m.maxHp * 0.06, m.armor + (m.maxHp / BOSS_MIN_FIGHT) * dt);
+      }
+      // a boss never lets the player simply outrun it
+      let chaseSpeed = m.boss && !onScreen ? Math.max(m.speed, 330) : m.speed;
 
       if (m.kind === "titan") {
         if (m.telegraph > 0) {
@@ -1864,6 +2025,10 @@ export class Combat {
             this.hitstop = 0.05;
             this.trauma = Math.min(1, this.trauma + 0.5);
             this.spawnRing(m.x, m.y, 200, 0.5, "#c45c4a", 5);
+            // the slam throws a ring of shrapnel: pick a gap, or dash through it
+            const shards = m.phase > 0 ? 18 : 12;
+            const turn = Math.random() * Math.PI;
+            for (let i = 0; i < shards; i++) this.enemyShot(m.x, m.y, turn + (i / shards) * Math.PI * 2, 190, 6, m.dmg * 0.5, 0, "#ff8a5a");
             const pdx = this.px - m.x;
             const pdy = this.py - m.y;
             const pd = Math.hypot(pdx, pdy);
@@ -1900,7 +2065,7 @@ export class Combat {
           }
         }
       } else if (m.kind === "warden") {
-        chaseSpeed = dist > 260 ? m.speed : 0;
+        chaseSpeed = dist > 260 ? chaseSpeed : 0;
         m.aimX += dt * (0.9 + m.phase * 0.5);
         if (m.fireCd <= 0) {
           m.fireCd = m.phase === 2 ? 0.16 : 0.24;
@@ -1924,7 +2089,7 @@ export class Combat {
           if (m.telegraph === 0) {
             m.dashT = 0.5; m.dashDX = m.aimX; m.dashDY = m.aimY; m.speed = m.baseSpeed * 5.2;
           }
-        } else if (m.special <= 0 && dist < 420) {
+        } else if (m.special <= 0 && dist < 420 && onScreen) {
           m.telegraph = 0.6; m.aimX = dx; m.aimY = dy; m.special = 999;
         }
       } else if (m.kind === "sniper") {
@@ -1936,7 +2101,7 @@ export class Combat {
             this.enemyShot(m.x, m.y, Math.atan2(m.aimY, m.aimX), 640, 5, m.dmg * 1.4, 0, "#ff4a6a");
             m.fireCd = 2.8;
           } else { m.aimX = dx; m.aimY = dy; }
-        } else if (m.fireCd <= 0 && dist < 640) {
+        } else if (m.fireCd <= 0 && dist < 640 && onScreen) {
           m.telegraph = 0.85; m.aimX = dx; m.aimY = dy;
         }
       } else if (m.kind === "shielder") {
@@ -1976,9 +2141,11 @@ export class Combat {
         m.vx = dx * chaseSpeed + sx * 18;
         m.vy = dy * chaseSpeed + sy * 18;
       }
-      m.x += m.vx * dt;
-      m.y += m.vy * dt;
-      this.keepBelowReadout(m, minY);
+      m.x += (m.vx + m.kx) * dt;
+      m.y += (m.vy + m.ky) * dt;
+      const kd = Math.exp(-11 * dt);
+      m.kx *= kd;
+      m.ky *= kd;
       const wrecks = this.wreckGrid.near(m.x, m.y);
       for (let wi = 0; wi < wrecks.length; wi++) {
         const w = wrecks[wi]!;
@@ -1996,25 +2163,33 @@ export class Combat {
         this.damagePlayer(m.dmg);
         m.touchCd = 0.55;
       }
-      if (m.fireCd <= 0 && (m.kind === "walker" || m.kind === "crawler" || m.kind === "titan" || m.kind === "ace") && dist < 620) {
+      if (m.fireCd <= 0 && (m.kind === "walker" || m.kind === "crawler" || m.kind === "titan" || m.kind === "ace") && dist < 620 && onScreen) {
         m.fireCd = m.boss ? 1.05 : m.kind === "crawler" ? 2.2 : 1.7;
-        const b = this.bulletSlots.take(this.bullets);
-        if (b) {
+        // later sectors fire fans: three lanes of shots, two gaps to fly through
+        const fan = m.boss || this.sector === 0 ? 1 : 3;
+        for (let k = 0; k < fan; k++) {
+          const b = this.bulletSlots.take(this.bullets);
+          if (!b) break;
           b.alive = true;
           b.x = m.x;
           b.y = m.y;
-          const sp = m.boss ? 280 : 240;
-          b.vx = dx * sp;
-          b.vy = dy * sp;
-          b.r = m.boss ? 7 : 5;
+          const sp = m.boss ? 280 : 225;
+          // every other shot leads the player, so a straight line is not safe but a juke is
+          const lead = m.volley % 2 ? (dist / sp) * 0.85 : 0;
+          const shotAng = Math.atan2(this.py + this.pvy * lead - m.y, this.px + this.pvx * lead - m.x) + (k - (fan - 1) / 2) * 0.3;
+          b.vx = Math.cos(shotAng) * sp;
+          b.vy = Math.sin(shotAng) * sp;
+          b.r = m.boss ? 7 : 6;
           b.dmg = m.dmg * 0.7;
           b.life = 2.2;
           b.pierce = 0;
           b.friendly = false;
+          b.grazed = false;
           b.homing = m.kind === "ace" ? 1.6 : 0;
           b.explode = 0;
-          b.color = "#e07060";
+          b.color = "#ff6a50";
         }
+        m.volley++;
       }
     }
   }
@@ -2060,6 +2235,10 @@ export class Combat {
       b.x += b.vx * dt;
       b.y += b.vy * dt;
       b.life -= dt;
+      if (b.friendly && b.ret <= 0 && !seenIn(this.view, b.x, b.y, 24)) {
+        b.alive = false;
+        continue;
+      }
       if (b.life <= 0) {
         if (b.friendly && b.explode > 0) {
           this.hurtCircle(b.x, b.y, b.explode, b.dmg * 0.6, false);
@@ -2081,6 +2260,12 @@ export class Combat {
             for (const m of list) {
           if (!m.alive) continue;
           if (segmentHitsCircle(x0, y0, b.x, b.y, m.x, m.y, m.r + b.r)) {
+            if (!m.boss) {
+              // light hulls get shoved by the shot, heavy ones barely move
+              const push = (b.crit ? 190 : 110) * Math.min(1, 14 / m.r) / (Math.hypot(b.vx, b.vy) || 1);
+              m.kx = b.vx * push;
+              m.ky = b.vy * push;
+            }
             this.hurtMob(m, b.dmg, b.explode, b.crit);
             if (b.explode > 0) this.maybeCrater(b.x, b.y, b.explode, b.dmg);
             if (b.chain > 0) {
@@ -2122,10 +2307,34 @@ export class Combat {
           }
           b.alive = false;
           b.ret = 0;
+        } else if (!b.grazed && isGraze(Math.hypot(dx, dy), 16 + b.r)) {
+          b.grazed = true;
+          this.graze(b.x, b.y);
         }
       }
     }
     this.gridLive = false;
+  }
+
+  /** Near miss: charge, spark and a tick, and the combo stays alive. */
+  private graze(x: number, y: number) {
+    this.grazes += 1;
+    if (this.comboCount > 0) this.comboTimer = COMBO_WINDOW;
+    this.addCharge(GRAZE_CHARGE);
+    this.burst((x + this.px) / 2, (y + this.py) / 2, 3, "#fff3c4");
+    this.audio.graze();
+  }
+
+  private addCharge(n: number) {
+    if (this.overdriveT <= 0) this.odCharge += n;
+    if (this.odCharge < overdriveNeed(this.sector)) return;
+    this.odCharge = 0;
+    this.overdriveT = OVERDRIVE.time;
+    buzz("overdrive");
+    this.audio.overdrive();
+    this.announce("OVERDRIVE", 1.1);
+    this.spawnRing(this.px, this.py, 120, 0.5, "#ffd166", 5);
+    this.screenFlash("#ffd166", 0.18);
   }
 
   private registerCombo() {
@@ -2136,12 +2345,7 @@ export class Combat {
       const n = this.nearestMob();
       if (n) this.hurtCircle(n.x, n.y, 42, (this.base?.dmg ?? 8) * 0.8, true);
     }
-    if (this.comboCount > 0 && this.comboCount % COMBO_TRIGGER === 0) {
-      this.overdriveT = OVERDRIVE_TIME;
-      this.audio.overdrive();
-      this.spawnRing(this.px, this.py, 64, 0.5, "#ffd166", 3);
-      this.screenFlash("#ffd166", 0.18);
-    }
+    this.addCharge(1);
   }
 
   private hurtMob(m: Mob, dmg: number, explode: number, crit = false, quiet = false, tag = "") {
@@ -2152,6 +2356,12 @@ export class Combat {
       m.shieldHp -= absorbed;
       dmg -= absorbed;
       if (m.shieldHp <= 0) { this.spawnRing(m.x, m.y, m.r + 18, 0.3, "#8fd0ff", 3); m.shieldHp = -m.shieldMax * 0.6; }
+    }
+    if (m.boss) {
+      // a stacked build still wins faster, but no build deletes a boss before it has attacked
+      const full = Math.min(dmg, m.armor);
+      m.armor -= full;
+      dmg = full + (dmg - full) * 0.2;
     }
     m.hp -= dmg;
     m.flash = 0.16;
@@ -2217,6 +2427,7 @@ export class Combat {
       this.spawnRing(m.x, m.y, 100, 0.65, "#ff8a5c", 4);
       this.explodeFx(m.x, m.y, 120, "#ff8a5c");
       this.audio.explodeBig();
+      buzz("bossDown");
       this.screenFlash("#fff1dc", 0.35);
       this.announce(`${m.kind.toUpperCase()} DOWN`, 2);
       this.drop("chest", m.x, m.y, 1, Math.random() < 0.45 || m.kind === "warden" ? "legendary" : "epic");
@@ -2225,15 +2436,30 @@ export class Combat {
       this.drop("hp", m.x, m.y + 18, 40);
       for (const q of this.picks) if (q.alive && q.kind === "xp") { this.xp += q.value; q.alive = false; }
     } else {
+      // a kill that takes several hulls at once lands harder than one
+      this.killBurst = Math.min(6, this.killBurst + 1);
+      if (m.elite || this.killBurst >= 4) {
+        this.hitstop = Math.max(this.hitstop, m.elite ? 0.05 : 0.03);
+        this.trauma = Math.min(1, this.trauma + (m.elite ? 0.3 : 0.16));
+        this.killBurst = 0;
+      }
       this.spawnRing(m.x, m.y, m.elite ? 50 : 28, 0.32, m.elite ? "#ffd166" : "#d8d0c4", 2);
-      this.explodeFx(m.x, m.y, m.r * 2.2, m.elite ? "#ffd166" : "#ff9a5c");
+      this.explodeFx(m.x, m.y, m.r * 2.8, m.elite ? "#ffd166" : enemyBlast(m.kind));
     }
+    this.addScorch(m.x, m.y, m.r * (m.boss ? 3.2 : 1.7));
     // boss modes: the last boss falling wins at once (before any level-up prompt)
     if (m.boss && this.cfg.endWhenBossesDown && this.bossQueue >= this.cfg.bosses.length && this.bossKills >= this.cfg.bosses.length) {
       this.finish(true);
       return;
     }
     this.checkLevel();
+  }
+
+  /** Burn marks stay on the floor, so the ground shows where the fight has been. */
+  private addScorch(x: number, y: number, r: number) {
+    const s = { x, y, r, a: 1 };
+    if (this.scorch.length < 90) this.scorch.push(s);
+    else this.scorch[this.scorchIdx++ % 90] = s;
   }
 
   private flushNova() {
@@ -2300,7 +2526,8 @@ export class Combat {
       const dx = this.px - p.x;
       const dy = this.py - p.y;
       const d = Math.hypot(dx, dy);
-      const grab = p.kind === "xp" ? magnet : 42;
+      // gems come from further away until the first few upgrades are in
+      const grab = p.kind === "xp" ? magnet * (this.level < 4 ? 3 : 1) : 42;
       if (d < grab && d > 1) {
         p.x += (dx / d) * 280 * dt * (grab / Math.max(40, d));
         p.y += (dy / d) * 280 * dt * (grab / Math.max(40, d));
@@ -2330,7 +2557,9 @@ export class Combat {
       this.level += 1;
       this.audio.level();
       this.leveling = true;
-      this.hooks.onLevelUp(this.rollPerks());
+      buzz("level");
+      this.offered = this.rollPerks();
+      this.hooks.onLevelUp(this.offered, { ...this.perks });
       this.pushHud();
     }
   }
@@ -2344,6 +2573,15 @@ export class Combat {
       out.push(copy[i]!.id);
       copy.splice(i, 1);
     }
+    // once a run leans toward an evolution, its missing half shows up more often
+    const wanted = EVOLUTIONS.flatMap((e) =>
+      Object.keys(e.need).some((k) => (this.perks[k] ?? 0) > 0)
+        ? (Object.entries(e.need) as [PerkId, number][]).filter(([k, n]) => (this.perks[k] ?? 0) < n).map(([k]) => k)
+        : [],
+    ).filter((k) => !out.includes(k));
+    if (wanted.length && out.length === 3 && Math.random() < 0.45) {
+      out[2] = wanted[Math.floor(Math.random() * wanted.length)]!;
+    }
     return out;
   }
 
@@ -2355,7 +2593,7 @@ export class Combat {
     const slip = this.mechId === "kite" && this.kiteFast;
     const net = this.mechId === "storm" && this.zones.some((z) => z.alive && z.kind === "net");
     dmg *= incomingDamageMul(this.mechId, { bulwark, brace: this.braceT > 0, ward: this.wardT > 0, slip, net });
-    dmg *= sectorIncomingMul(this.sector, this.time);
+    dmg *= this.cfg.scripted || this.sector === 0 ? sectorIncomingMul(this.sector, this.time) : 1;
     if (this.squadOrder === "regroup") dmg *= SQUAD.guardMul;
     if (slip && this.kiteBufferReady) {
       dmg = Math.max(0, dmg - ABILITY.kite.buffer);
@@ -2372,6 +2610,9 @@ export class Combat {
       this.bulwarkT = ABILITY.dune.bulwarkCd;
     }
     this.sinceHit = 0;
+    this.odCharge *= OVERDRIVE.hitKeep;
+    this.comboCount = Math.floor(this.comboCount / 2);
+    buzz("hurt");
     this.hp -= dmg;
     if (this.mechId === "kiln" && dmg > 0) this.hurtCircle(this.px, this.py, ABILITY.kiln.thornR, dmg * ABILITY.kiln.thornFrac, false);
     this.invuln = 0.45;
@@ -2557,8 +2798,49 @@ export class Combat {
       bossKills: this.bossKills,
       hpFrac: Math.max(0, this.hp / this.maxHp),
     };
-    this.hooks.onOver(result);
+    this.result = result;
+    this.leveling = false;
+    this.outroT = OUTRO_TIME;
+    this.hitstop = 0;
+    if (survived) {
+      this.announce("EXTRACTED", OUTRO_TIME + 0.4);
+      this.screenFlash("#9ff0ff", 0.4);
+      this.spawnRing(this.px, this.py, 220, 0.9, "#9ff0ff", 6);
+      this.audio.level();
+    } else {
+      this.explodeFx(this.px, this.py, 200, "#ff8a5c");
+      this.spawnRing(this.px, this.py, 150, 0.8, "#ff8a5c", 6);
+      this.spawnRing(this.px, this.py, 280, 0.9, "#ffd166", 3);
+      this.screenFlash("#ff5a4a", 0.4);
+      this.trauma = 1;
+      this.audio.explodeBig();
+      buzz("death");
+    }
     this.pushHud();
+  }
+
+  /** Effects keep running in slow motion, then the results screen takes over. */
+  private stepOutro(dt: number) {
+    this.outroT -= dt;
+    const slow = dt * 0.55;
+    this.time += slow;
+    this.trauma = Math.max(0, this.trauma - dt * 1.3);
+    this.announceT = Math.max(0, this.announceT - dt);
+    this.updateFx(slow);
+    this.updateRings(slow);
+    this.updateFloats(slow);
+    if (this.outroT <= 0 && this.result) {
+      const r = this.result;
+      this.result = null;
+      this.hooks.onOver(r);
+    }
+  }
+
+  private bossHud(): HudState["boss"] {
+    for (const m of this.mobs) {
+      if (m.alive && m.boss) return { name: BOSS_NAMES[m.kind] ?? m.kind, frac: Math.max(0, m.hp / m.maxHp), phase: m.phase + 1 };
+    }
+    return null;
   }
 
   private pushHud() {
@@ -2576,6 +2858,9 @@ export class Combat {
       leveling: this.leveling,
       combo: this.comboCount,
       overdrive: this.overdriveT,
+      overdriveCharge: Math.min(1, this.odCharge / overdriveNeed(this.sector)),
+      boss: this.bossHud(),
+      over: this.over,
       squad: this.squadOrder,
       squadHint: !this.squadUsed && this.time < SQUAD.hintFor,
     });
@@ -2634,18 +2919,21 @@ export class Combat {
     const camX = this.camX + sx;
     const camY = this.camY + sy;
     // view bounds for culling
-    const vx0 = camX - w / 2 - 60;
-    const vx1 = camX + w / 2 + 60;
-    const vy0 = camY - h / 2 - 60;
-    const vy1 = camY + h / 2 + 60;
+    const z = this.zoom;
+    const vx0 = camX - w / 2 / z - 60;
+    const vx1 = camX + w / 2 / z + 60;
+    const vy0 = camY - h / 2 / z - 60;
+    const vy1 = camY + h / 2 / z + 60;
     const inView = (x: number, y: number, r = 0) => x + r > vx0 && x - r < vx1 && y + r > vy0 && y - r < vy1;
 
     const bl = prof.bloom ? this.bloom : null;
-    bl?.begin(camX, camY);
+    bl?.begin(camX, camY, z);
 
     ctx.save();
-    ctx.translate(w / 2 - camX, h / 2 - camY);
-    this.drawGround(ctx, camX, camY, w, h);
+    ctx.translate(w / 2, h / 2);
+    ctx.scale(z, z);
+    ctx.translate(-camX, -camY);
+    this.drawGround(ctx, camX, camY, w / z, h / z);
     const shadow = prof.shadows ? shadowSprite() : null;
     for (let i = 0; i < this.wrecks.length; i++) {
       const wr = this.wrecks[i]!;
@@ -2669,9 +2957,27 @@ export class Combat {
       if (!m.alive || !(m.telegraph > 0)) continue;
       if (m.kind === "sniper" || m.kind === "charger") {
         const len = m.kind === "sniper" ? 700 : 260;
+        if (m.kind === "charger") {
+          // charge lane: a see-through strip that fills toward the strike, so the fight stays visible
+          const hw = m.r * 0.9;
+          ctx.save();
+          ctx.translate(m.x, m.y);
+          ctx.rotate(Math.atan2(m.aimY, m.aimX));
+          ctx.fillStyle = "#ffb040";
+          ctx.globalAlpha = 0.1;
+          ctx.fillRect(0, -hw, len, hw * 2);
+          ctx.globalAlpha = 0.26;
+          ctx.fillRect(0, -hw, len * (1 - m.telegraph / 0.6), hw * 2);
+          ctx.globalAlpha = 0.85;
+          ctx.fillRect(0, -hw, len, 1.5);
+          ctx.fillRect(0, hw - 1.5, len, 1.5);
+          ctx.restore();
+          ctx.globalAlpha = 1;
+          continue;
+        }
         ctx.globalAlpha = 0.35 + 0.5 * Math.abs(Math.sin(this.time * 20));
-        ctx.strokeStyle = m.kind === "sniper" ? "#ff4a6a" : "#ffb040";
-        ctx.lineWidth = m.kind === "sniper" ? 1.5 : m.r * 1.6;
+        ctx.strokeStyle = "#ff4a6a";
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.moveTo(m.x, m.y);
         ctx.lineTo(m.x + m.aimX * len, m.y + m.aimY * len);
@@ -2681,7 +2987,7 @@ export class Combat {
     }
     let visible = 0;
     for (const m of this.mobs) if (m.alive && inView(m.x, m.y, 48)) visible++;
-    this.crowd = visible >= 12;
+    this.crowd = visible >= (this.quality === "high" ? 42 : 12);
     // shadows pass — drop grunt shadows once the screen is full
     if (shadow) {
       ctx.globalAlpha = 0.8;
@@ -2716,7 +3022,7 @@ export class Combat {
         ctx.stroke();
         if (bl) bl.light(m.x, m.y, m.r + 20, "#8fd0ff", 0.3);
       }
-      const sc = (m.boss ? (m.kind === "warden" ? 1.5 : 1.35) : m.kind === "crawler" ? 1.15 : 1) * (m.elite ? 1.25 : 1);
+      const sc = MOB_ART * (m.boss ? (m.kind === "warden" ? 1.5 : 1.35) : m.kind === "crawler" ? 1.15 : 1) * (m.elite ? 1.25 : 1) * (1 + (m.boss ? 0.25 : 0.9) * m.flash);
       const ang = Math.atan2(this.py - m.y, this.px - m.x);
       const rim = enemyRim(m.kind);
       const disc = rimDisc(rim);
@@ -2774,8 +3080,8 @@ export class Combat {
       const r = b.r * (b.friendly ? 2.4 * (this.crowd ? 0.82 : 1) : 3);
       ctx.drawImage(g.c, b.x - r, b.y - r, r * 2, r * 2);
       if (!b.friendly) {
-        ctx.strokeStyle = "rgba(20,0,0,0.6)";
-        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = "rgba(255,240,225,0.9)";
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
         ctx.arc(b.x, b.y, b.r + 1, 0, Math.PI * 2);
         ctx.stroke();
@@ -2812,7 +3118,12 @@ export class Combat {
     for (const p of this.fx) {
       if (!p.alive || p.kind === 2 || !inView(p.x, p.y, 20)) continue;
       const a = p.life / p.max;
-      if (p.kind === 0) {
+      if (p.kind === 4) {
+        // dash afterimage
+        const ghost = cachedSprite(`mech:${this.mechId}:${mechArtVersion()}`, 104, (c) => drawMechTop(c, this.mechId, 0));
+        ctx.globalAlpha = a * 0.45;
+        drawSprite(ctx, ghost, p.x, p.y, p.rot, MECH_ART);
+      } else if (p.kind === 0) {
         if (this.crowd) {
           this.sparkQueue.push(p);
         } else {
@@ -2828,9 +3139,9 @@ export class Combat {
         const g = glowSprite(p.color, true);
         ctx.globalAlpha = a;
         const big = p.size > 12;
-        const r = big ? Math.min(40, p.size * 0.6) : p.size * 2.2;
+        const r = big ? Math.min(90, p.size * 0.8) : p.size * 2.2;
         ctx.globalCompositeOperation = "lighter";
-        ctx.globalAlpha = a * (big ? 0.5 : 1);
+        ctx.globalAlpha = a * (big ? 0.75 : 1);
         ctx.drawImage(g.c, p.x - r, p.y - r, r * 2, r * 2);
         ctx.globalCompositeOperation = "source-over";
         if (bl) bl.light(p.x, p.y, big ? p.size * 1.4 : r * 2.2, p.color, a * (big ? 0.6 : 0.8));
@@ -2864,7 +3175,8 @@ export class Combat {
     const flameCore = glowSprite(boost.core, true);
     ctx.globalCompositeOperation = "lighter";
     for (let i = 0; i < boost.ports.length; i++) {
-      const [lx, ly] = boost.ports[i]!;
+      const lx = boost.ports[i]![0] * MECH_ART;
+      const ly = boost.ports[i]![1] * MECH_ART;
       const wx = this.px + lx * ca - ly * sa;
       const wy = this.py + lx * sa + ly * ca;
       let f = 1;
@@ -2915,14 +3227,21 @@ export class Combat {
     if (this.invuln > 0) ctx.globalAlpha = 0.55 + Math.sin(this.time * 30) * 0.2;
     // cached sprite (rasterised once at 2x; the key changes when the mech art finishes loading)
     const mechSpr = cachedSprite(`mech:${this.mechId}:${mechArtVersion()}`, 104, (c) => drawMechTop(c, this.mechId, 0));
-    ctx.drawImage(mechSpr.c, -mechSpr.half, -mechSpr.half, mechSpr.half * 2, mechSpr.half * 2);
+    const wrecked = this.over && this.hp <= 0;
+    if (!wrecked) ctx.drawImage(mechSpr.c, -mechSpr.half * MECH_ART, -mechSpr.half * MECH_ART, mechSpr.half * 2 * MECH_ART, mechSpr.half * 2 * MECH_ART);
     ctx.restore();
     ctx.globalAlpha = 1;
     // True hitbox: enemy shots only hurt inside this small ring (build sheet: visible hitbox).
-    ctx.strokeStyle = "rgba(127,232,255,0.55)";
-    ctx.lineWidth = 1.5;
+    // It doubles as the dash gauge: the ring refills clockwise and brightens when ready.
+    const dashK = 1 - this.dashCd / DASH.cooldown;
+    ctx.strokeStyle = "rgba(127,232,255,0.22)";
+    ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(this.px, this.py, 16, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = dashK >= 1 ? "rgba(180,244,255,0.95)" : "rgba(127,232,255,0.6)";
+    ctx.beginPath();
+    ctx.arc(this.px, this.py, 16, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * dashK);
     ctx.stroke();
     ctx.fillStyle = "#e9fbff";
     ctx.beginPath();
@@ -3037,7 +3356,7 @@ export class Combat {
       const a = Math.max(0, f.life / f.max);
       const pop = f.crit ? 1 + Math.max(0, (f.life / f.max - 0.75) * 2) : 1;
       ctx.globalAlpha = a;
-      ctx.font = f.crit ? `bold ${Math.round(16 * pop)}px sans-serif` : "bold 12px sans-serif";
+      ctx.font = f.crit ? `bold ${Math.round(16 * pop)}px ${FONT}` : `bold 13px ${FONT}`;
       ctx.fillStyle = "#0a0a0c";
       ctx.fillText(f.text, f.x + 1, f.y + 1.5);
       ctx.fillStyle = f.color;
@@ -3068,7 +3387,7 @@ export class Combat {
     }
     this.drawUplinkHud(ctx, w, h);
     this.drawMinimap(ctx, w);
-    this.drawAnnounce(ctx, w);
+    this.drawAnnounce(ctx, w, h);
     this.drawVignette(ctx, w, h);
     if (this.paused && !this.leveling && !this.over) {
       ctx.fillStyle = "rgba(9,9,11,0.45)";
@@ -3129,8 +3448,8 @@ export class Combat {
       ctx.restore();
       // cyan IFF ring: friend at a glance, even over busy fights
       ctx.strokeStyle = cyan;
-      ctx.globalAlpha = 0.75;
-      ctx.lineWidth = 1.5;
+      ctx.globalAlpha = 0.28;
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.arc(wx, wy, size * 0.42, 0, Math.PI * 2);
       ctx.stroke();
@@ -3258,19 +3577,22 @@ export class Combat {
   /** Chevrons for hulls clipped by the view, with a brighter mark for walkers. */
   private drawEdgeThreats(ctx: CanvasRenderingContext2D, camX: number, camY: number, w: number, h: number) {
     const band = 72;
+    // anything under the top readout is hidden by it, so it gets a marker too
+    const topBand = readoutBand(w, h);
     const marks: { sx: number; sy: number; d: number; kind: string; boss: boolean; off: boolean }[] = [];
     for (const m of this.mobs) {
       if (!m.alive || m.kind === "swarm") continue;
-      const sx = w / 2 + (m.x - camX);
-      const sy = h / 2 + (m.y - camY);
+      const sx = w / 2 + (m.x - camX) * this.zoom;
+      const sy = h / 2 + (m.y - camY) * this.zoom;
       const off = sx < 0 || sx > w || sy < 0 || sy > h;
-      const near = sx < band || sx > w - band || sy < band || sy > h - band;
+      const near = sx < band || sx > w - band || sy < topBand || sy > h - band;
       if (!off && !near) continue;
       const d = Math.hypot(m.x - this.px, m.y - this.py);
-      if (!m.boss && d > 700) continue;
+      if (!m.boss && !m.elite && d > 480) continue;
       marks.push({ sx, sy, d, kind: m.kind, boss: m.boss, off });
     }
     marks.sort((a, b) => a.d - b.d);
+    const bar = this.mobs.some((m) => m.alive && m.boss) ? bossBarRect(w, h) : null;
     const n = Math.min(6, marks.length);
     for (let i = 0; i < n; i++) {
       const t = marks[i]!;
@@ -3288,6 +3610,7 @@ export class Combat {
           ey = nudged.y;
         }
       }
+      if (bar && pointInRect(ex, ey, bar, 14)) ey = bar.y + bar.h + 16;
       t.sx = ex;
       t.sy = ey;
       ctx.save();
@@ -3350,8 +3673,8 @@ export class Combat {
   private drawUplinkHud(ctx: CanvasRenderingContext2D, w: number, h: number) {
     const u = this.uplink;
     if (!u.active) return;
-    const dx = u.x - this.camX;
-    const dy = u.y - this.camY;
+    const dx = (u.x - this.camX) * this.zoom;
+    const dy = (u.y - this.camY) * this.zoom;
     if (Math.abs(dx) > w / 2 - 20 || Math.abs(dy) > h / 2 - 20) {
       const a = Math.atan2(dy, dx);
       const rx = w / 2 - 34;
@@ -3370,9 +3693,9 @@ export class Combat {
     }
     ctx.save();
     ctx.textAlign = "center";
-    ctx.font = "bold 13px sans-serif";
+    ctx.font = `bold 15px ${FONT}`;
     ctx.fillStyle = "#7ae0a0";
-    ctx.fillText(`UPLINK ${Math.floor((u.progress / u.need) * 100)}% · ${Math.ceil(u.timeLeft)}s`, w / 2, h - 150);
+    ctx.fillText(`UPLINK ${Math.floor((u.progress / u.need) * 100)}% · ${Math.ceil(u.timeLeft)}s`, w / 2, w > h ? h - 22 : h - 150);
     ctx.restore();
   }
 
@@ -3428,7 +3751,7 @@ export class Combat {
     ctx.stroke();
   }
 
-  private drawAnnounce(ctx: CanvasRenderingContext2D, w: number) {
+  private drawAnnounce(ctx: CanvasRenderingContext2D, w: number, h: number) {
     if (this.announceT <= 0) return;
     const since = this.announceMax - this.announceT;
     const a = Math.min(1, this.announceT / 0.4, since / 0.25);
@@ -3437,12 +3760,13 @@ export class Combat {
     ctx.globalAlpha = Math.max(0, Math.min(1, a));
     ctx.textAlign = "center";
     let size = 26;
-    ctx.font = `bold ${size}px sans-serif`;
+    ctx.font = `bold ${size}px ${FONT}`;
     const tw = ctx.measureText(this.announceText).width;
     if (tw > w - 32) size = Math.floor((size * (w - 32)) / tw);
     size = Math.round(size * pop);
-    ctx.font = `bold ${size}px sans-serif`;
-    const y = 232;
+    ctx.font = `bold ${size}px ${FONT}`;
+    // landscape: tuck it above the ship instead of across it
+    const y = w > h ? 122 : 232;
     ctx.fillStyle = "rgba(10,10,12,0.75)";
     ctx.fillText(this.announceText, w / 2 + 1.5, y + 2);
     ctx.fillStyle = "#c45c4a";
@@ -3497,7 +3821,18 @@ export class Combat {
       ctx.lineTo(x1, y);
     }
     ctx.stroke();
+    drawDecals(ctx, this.sector, x0, y0, x1, y1);
+    const burn = softSprite("#000000");
+    for (const s of this.scorch) {
+      if (s.x < x0 || s.x > x1 || s.y < y0 || s.y > y1) continue;
+      ctx.drawImage(burn.c, s.x - s.r, s.y - s.r, s.r * 2, s.r * 2);
+    }
     // world-boundary danger perimeter
+    ctx.fillStyle = "rgba(4,5,8,0.72)";
+    if (x0 < 20) ctx.fillRect(x0, y0, 20 - x0, y1 - y0);
+    if (x1 > WORLD - 20) ctx.fillRect(WORLD - 20, y0, x1 - WORLD + 20, y1 - y0);
+    if (y0 < 20) ctx.fillRect(x0, y0, x1 - x0, 20 - y0);
+    if (y1 > WORLD - 20) ctx.fillRect(x0, WORLD - 20, x1 - x0, y1 - WORLD + 20);
     ctx.strokeStyle = "rgba(196,92,74,0.14)";
     ctx.lineWidth = 10;
     ctx.strokeRect(20, 20, WORLD - 40, WORLD - 40);

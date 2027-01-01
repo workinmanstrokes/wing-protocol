@@ -241,6 +241,8 @@ export function claimMissionReward(id: string): Reward | null {
 }
 
 export interface RunPayout {
+  /** Beat the previous kill record (never on the very first sortie). */
+  bestKills?: boolean;
   credits: number;
   keys: number;
   cores: number;
@@ -265,6 +267,7 @@ export function settleSortie(r: RunResult): RunPayout {
   const shards = dupShards + earned;
   const ev = runEvents(r);
   if (r.survived) ev.push({ kind: "sortie_wins", amount: 1 });
+  const bestKills = state.sorties > 0 && r.kills > state.highKills;
   set(
     withMissions(
       {
@@ -279,7 +282,7 @@ export function settleSortie(r: RunResult): RunPayout {
       ev,
     ),
   );
-  return { credits: r.credits, keys: r.keys, cores, shards, newItems: r.loot.length };
+  return { credits: r.credits, keys: r.keys, cores, shards, newItems: r.loot.length, bestKills };
 }
 
 /** Extract-ad uses left today. */
