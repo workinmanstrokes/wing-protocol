@@ -9,7 +9,7 @@ reviewed without inference (VEX, 4.8/10, grade D). Deeper detail:
 
 **Wing Protocol — Mech Sortie Shooter**, Android app ID
 `com.diddlerrr.wingprotocol`, repo `workinmanstrokes/wing-protocol`
-(branch `master`), version `0.2.0`, build identity `v0.2.0+<short commit>`
+(branch `master`), version `0.3.0`, build identity `v0.3.0+<short commit>`
 (build stamp is shown in-game). The live game is the TanStack Start /
 React / Capacitor app at the repo root. It is **not** Wingforce Protocol,
 WingMan Protocol, Wing API, Wings.io, Wing Commander, or Wingpath, and the
@@ -36,14 +36,16 @@ missions, crates, gear, in-run Protocol upgrade picks, local save.
 - **Squad commands** (usable in the first 30 seconds): **Focus**,
   **Spread**, **Regroup** buttons above the move stick; keys 1/2/3 or
   pad X/Y/B.
-- **Skill:** one button (Space/Shift, pad A/RT). **Pause:** top corner
+- **Dash:** tap the right side of the screen (Shift, pad LB/LT). Untouchable for the burst, 1.7 s cooldown, shown by
+  the ring around the mech.
+- **Skill:** one button (Space, pad A/RT). **Pause:** top corner
   (Esc/P, pad Start).
 
 ## Agent controls, latency fallback, disconnect behaviour
 
 Agents drive the same `GameInput` as humans via `setKeys(codes)` in
 `src/game/input.ts` (codes are `KeyboardEvent.code` values: `KeyW/A/S/D`,
-`Space`, `Digit1/2/3` for Focus/Spread/Regroup, `Escape`).
+`Space`, `ShiftLeft` for the dash, `Digit1/2/3` for Focus/Spread/Regroup, `Escape`).
 
 - **Rate:** send/refresh keys **5-10 times per second** (every 100-200 ms),
   even when unchanged — each call is a heartbeat.
@@ -133,3 +135,20 @@ Gameplay pass. Measured with `node scripts/skill-gap.mjs` (idle, random and dodg
 - Boss hull bar, knockback, longer hit flash, elite and multi-kill hit-stop, vibration (with a toggle), and a
   short destruction or extraction moment before the results.
 - The first-run briefing freezes the fight. Fonts ship with the game, so they work offline.
+
+## What changed in 0.3.0
+
+- **The fight happens on screen.** A phone showed 206 px to each side while guns reached 520, so most enemies died
+  out of sight. The camera now shows about 540 px across, hostiles enter at the screen edge, and neither side shoots at
+  what the player cannot see (`src/game/view.ts`).
+- **Crowds.** Sector 1 grows from about 10 hulls to 44 (it was 7 to 12); packs walk in together. Strays rejoin from an edge.
+- **Dash and graze** (`src/game/dash.ts`). Near misses charge Overdrive.
+- **Bosses are fights.** More hull, a cap on burst damage, and they catch up if outrun. Titan's slam throws shrapnel.
+- **Gunners** open fire sooner, and fire three-shot fans from sector 2.
+- **Stronger:** Night Scythe, Jade Serpent, Lantern Moth, Heavy Forge, Iron Vulture, Solar Cross.
+- **Look:** brighter floors with landmarks, burn marks, hostile colours per type, bigger hulls and explosions.
+- **Results** show progress to the next mech and call out a new kill record.
+- `balance-sim.ts` compares mechs on the frozen 0.2 pressure (`balance-ref.ts`). Live pacing is checked with
+  `scripts/skill-gap.mjs`, which now fast-forwards full runs.
+
+Not checked: frame rate, heat and thumb feel on a real phone.

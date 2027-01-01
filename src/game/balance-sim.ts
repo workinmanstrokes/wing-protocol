@@ -1,5 +1,5 @@
 /**
- * Deterministic sector-1 sortie sim. Same spawn budget the game uses, plus a
+ * Deterministic suit-vs-suit sim on a fixed sector-1 budget (balance-ref.ts), plus a
  * careful-pilot model (kites, focuses fire, dodges telegraphs, spends the
  * defensive skill). No canvas. Seeds make run-to-run variance measurable.
  */
@@ -8,15 +8,13 @@ import { MECH_MAP, MECHS } from "./data.ts";
 import type { MechId } from "./types.ts";
 import { PACE_EVENTS, paceMultiplier } from "./levels.ts";
 import {
-  TRASH_STATS,
-  aliveCap,
-  baseSpawnInterval,
-  randomEliteChance,
-  sectorIncomingMul,
-  swarmExtras,
-  trashKind,
-  type TrashKind,
-} from "./sector-balance.ts";
+  refAliveCap as aliveCap,
+  refBaseSpawnInterval as baseSpawnInterval,
+  refRandomEliteChance as randomEliteChance,
+  refSwarmExtras as swarmExtras,
+  refTrashKind as trashKind,
+} from "./balance-ref.ts";
+import { TRASH_STATS, sectorIncomingMul, type TrashKind } from "./sector-balance.ts";
 
 export type BudgetProfile = "legacy" | "current";
 

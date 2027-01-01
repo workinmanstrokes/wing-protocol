@@ -53,7 +53,7 @@ export function PlayTab({ onStart }: { onStart: (s: StartSpec) => void }) {
                 const Icon = m.icon;
                 const extra =
                   m.id === "first"
-                    ? "Survive 60 seconds · win or lose"
+                    ? "Best place to start"
                     : m.id === "tower"
                     ? `Best floor ${save.towerBest}`
                     : m.id === "elite"
@@ -95,11 +95,13 @@ export function PlayTab({ onStart }: { onStart: (s: StartSpec) => void }) {
             <p
               className="rounded-xl border border-border bg-surface/90 p-3 text-xs leading-relaxed text-muted"
               data-testid="core-loop"
+              title={CORE_LOOP}
             >
               <span className="mb-1 block font-display text-[11px] font-semibold uppercase tracking-[0.22em] text-fg">
-                The 60-second loop
+                One minute, one goal
               </span>
-              {CORE_LOOP}
+              Stay alive until the timer hits zero. Gunners, swarms and chargers arrive in waves, and the last ten seconds
+              throw everything at once.
             </p>
           )}
 

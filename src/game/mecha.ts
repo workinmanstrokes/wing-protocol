@@ -138,16 +138,16 @@ export const MECH_BOOSTERS: Record<MechId, BoosterSpec> = {
 /** Bright rim used under each enemy so it separates from dark floor plates. */
 export function enemyRim(kind: string): string {
   switch (kind) {
-    case "drone": return "#ffd7b0";
-    case "swarm": return "#ffc4e4";
-    case "walker": return "#d6ffb0";
-    case "crawler": return "#ffd0a0";
-    case "charger": return "#ffe2a4";
-    case "sniper": return "#e4d2ff";
-    case "shielder": return "#cfefff";
+    case "drone": return "#ff8a4a";
+    case "swarm": return "#ff5cb8";
+    case "walker": return "#a8ff4a";
+    case "crawler": return "#ffb02e";
+    case "charger": return "#ffd23a";
+    case "sniper": return "#b88aff";
+    case "shielder": return "#5cc0ff";
     case "ace": return "#ffe38a";
-    case "titan": return "#ffb090";
-    case "warden": return "#ffb0a0";
+    case "titan": return "#ff5a3a";
+    case "warden": return "#ff4a4a";
     default: return "#f2f6fb";
   }
 }

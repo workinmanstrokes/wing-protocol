@@ -70,7 +70,8 @@ export const BASE_CONFIG: RunConfig = {
 };
 
 export function sortieConfig(): RunConfig {
-  return { ...BASE_CONFIG };
+  // a boss is a fight, not a speed bump: about 20 seconds for a typical build
+  return { ...BASE_CONFIG, bossHp: 6 };
 }
 
 /**
@@ -177,7 +178,7 @@ export function eliteConfig(boss: BossKind, modifierIds: readonly string[] = [])
     spawnRate: 0.5,
     bosses: [boss],
     bossDelay: 3,
-    bossHp: 1.6,
+    bossHp: 2.6,
     endWhenBossesDown: true,
     rewardMult: 0.6,
   };
@@ -200,7 +201,7 @@ export function bossRushConfig(): RunConfig {
     spawnRate: 0.45,
     bosses: ["titan", "ace", "warden"],
     bossDelay: 3,
-    bossHp: 1.25,
+    bossHp: 2,
     endWhenBossesDown: true,
     rewardMult: 0.8,
   };

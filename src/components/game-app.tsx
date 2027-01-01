@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Crosshair, Expand, Move, Pause, Play, PlayCircle, Shield, Volume2, VolumeX, Zap } from "lucide-react";
+import { ChevronsRight, Crosshair, Expand, Move, Pause, Play, PlayCircle, Shield, Volume2, VolumeX, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Combat } from "@/game/combat";
@@ -7,6 +7,8 @@ import { MECH_MAP, PERK_MAP, evolutionFor } from "@/game/data";
 import { PerkIcon } from "@/components/perk-icon";
 import { gameAudio } from "@/game/audio";
 import { GameInput } from "@/game/input";
+import { isDashTap } from "@/game/dash";
+import { nextGoal } from "@/game/next-goal";
 import { SQUAD_ORDERS, type SquadOrder } from "@/game/squad";
 import {
   doubleExtractLoot,
@@ -552,13 +554,17 @@ function HudOverlay({
 function TouchStick({
   side,
   onMove,
+  onTap,
   label,
 }: {
   side: "left" | "right";
   onMove: (x: number, y: number) => void;
+  /** A short, still touch (see isDashTap). */
+  onTap?: () => void;
   label: string;
 }) {
   const origin = useRef<{ x: number; y: number; id: number } | null>(null);
+  const press = useRef({ x: 0, y: 0, t: 0 });
   const zoneRef = useRef<HTMLDivElement>(null);
   const baseRef = useRef<HTMLDivElement>(null);
   const knobRef = useRef<HTMLDivElement>(null);
@@ -612,6 +618,7 @@ function TouchStick({
           if (origin.current) return;
           (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
           origin.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
+          press.current = { x: e.clientX, y: e.clientY, t: performance.now() };
           placeBase(e.clientX, e.clientY, true);
         }}
         onPointerMove={(e) => {
@@ -633,7 +640,12 @@ function TouchStick({
           onMove(nx, ny);
           setKnob(nx, ny);
         }}
-        onPointerUp={release}
+        onPointerUp={(e) => {
+          const p = press.current;
+          const mine = origin.current?.id === e.pointerId;
+          release(e);
+          if (mine && isDashTap(performance.now() - p.t, Math.hypot(e.clientX - p.x, e.clientY - p.y))) onTap?.();
+        }}
         onPointerCancel={release}
         onLostPointerCapture={release}
       />
@@ -648,7 +660,7 @@ function TouchStick({
         aria-hidden="true"
       >
         <div className="pointer-events-none absolute size-2 rounded-full bg-muted/50" />
-        <span className="pointer-events-none absolute -top-5 font-display text-[10px] font-semibold uppercase tracking-wider text-muted/80">
+        <span className="pointer-events-none absolute -top-5 whitespace-nowrap font-display text-[10px] font-semibold uppercase tracking-wider text-muted/80">
           {label}
         </span>
         <div
@@ -670,7 +682,14 @@ function TouchPad({ input, hud, mechId }: { input: GameInput; hud: HudState | nu
   return (
     <>
       <TouchStick side="left" label="Move" onMove={(x, y) => input.setLeftStick(x, y)} />
-      <TouchStick side="right" label="Aim" onMove={(x, y) => input.setRightStick(x, y)} />
+      <TouchStick
+        side="right"
+        label="Aim · tap to dash"
+        onMove={(x, y) => input.setRightStick(x, y)}
+        onTap={() => {
+          input.dashTap = true;
+        }}
+      />
       <button
         type="button"
         data-testid="skill-btn"
@@ -756,9 +775,9 @@ function SquadBar({ input, hud }: { input: GameInput; hud: HudState | null }) {
 }
 
 const BRIEF: { icon: typeof Crosshair; title: string; text: string }[] = [
-  { icon: Move, title: "Keep moving", text: "Left thumb. Park and artillery finds you." },
-  { icon: Crosshair, title: "Guns fire themselves", text: "Drag your right thumb to aim your own shots." },
-  { icon: Zap, title: "Tap Skill when its ring fills", text: "Kills charge Overdrive. Taking a hit drains it." },
+  { icon: Move, title: "Move with your left thumb", text: "Guns fire themselves. Park and artillery finds you." },
+  { icon: ChevronsRight, title: "Tap the right side to dash", text: "Nothing can hit you mid-dash. Drag there to aim instead." },
+  { icon: Zap, title: "Fly close to enemy fire", text: "Near misses and kills charge Overdrive. Getting hit drains it." },
 ];
 
 /** First-run card. The fight is frozen until it is dismissed. */
@@ -767,7 +786,7 @@ function ControlsBrief({ onHold }: { onHold: (v: boolean) => void }) {
   useEffect(() => {
     let first = true;
     try {
-      first = localStorage.getItem("wp-controls-briefed-2") !== "1";
+      first = localStorage.getItem("wp-controls-briefed-3") !== "1";
     } catch {
       /* private mode */
     }
@@ -777,7 +796,7 @@ function ControlsBrief({ onHold }: { onHold: (v: boolean) => void }) {
   if (!open) return null;
   const dismiss = () => {
     try {
-      localStorage.setItem("wp-controls-briefed-2", "1");
+      localStorage.setItem("wp-controls-briefed-3", "1");
     } catch {
       /* private mode */
     }
@@ -931,6 +950,7 @@ function Results({
   const { result, payout, tower } = outcome;
   const save = useSave();
   const mech = MECH_MAP[save.selected];
+  const goal = nextGoal(save.credits, save.unlocked);
   const t = Math.floor(result.time);
   const [ad, setAd] = useState<"idle" | "playing" | "failed">("idle");
   const [bonus, setBonus] = useState<RunPayout | null>(null);
@@ -945,7 +965,7 @@ function Results({
     ? []
     : [
         { label: "Time", value: `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}` },
-        { label: "Kills", value: `${result.kills}` },
+        { label: payout.bestKills ? "Kills · best yet" : "Kills", value: `${result.kills}` },
         { label: "Level", value: `${result.level}` },
         { label: "Bosses", value: `${result.bossKills ?? 0}` },
         ...(result.mode === "sortie"
@@ -980,6 +1000,32 @@ function Results({
               </p>
             )}
           </div>
+          {goal && (
+            <button
+              type="button"
+              onClick={onHangar}
+              data-testid="next-goal"
+              className={cn(
+                "rounded-lg border p-3 text-left",
+                goal.ready ? "border-squad bg-squad/10" : "border-border bg-surface",
+              )}
+            >
+              <span className="flex items-baseline justify-between gap-3">
+                <span className="font-display text-lg font-semibold leading-tight">
+                  {goal.ready ? `${goal.name} is ready to unlock` : `Next mech: ${goal.name}`}
+                </span>
+                <span className="shrink-0 font-mono text-xs tabular-nums text-muted">
+                  {Math.min(save.credits, goal.cost)}/{goal.cost}
+                </span>
+              </span>
+              <span className="mt-2 block h-2 overflow-hidden rounded-full bg-elevated">
+                <span className="block h-full rounded-full bg-squad" style={{ width: `${goal.frac * 100}%` }} />
+              </span>
+              <span className="mt-1.5 block text-xs text-muted">
+                {goal.ready ? "Tap to open the Hangar." : `${goal.cost - save.credits} credits to go.`}
+              </span>
+            </button>
+          )}
           {stats.length > 0 && (
             <dl className="grid grid-cols-3 gap-2">
               {stats.map((s) => (

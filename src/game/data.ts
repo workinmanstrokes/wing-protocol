@@ -36,7 +36,7 @@ export const MECHS: MechDef[] = [
     unlockCost: 800,
     color: "#c4453a",
     accent: "#e8dcc8",
-    stats: { hp: 150, speed: 176, fireRate: 11, damage: 7, range: 430 },
+    stats: { hp: 150, speed: 176, fireRate: 11, damage: 9, range: 430 },
     weapon: "gatling",
     skill: {
       name: "Anchor Barrage",
@@ -57,7 +57,7 @@ export const MECHS: MechDef[] = [
     unlockCost: 1200,
     color: "#1a1c22",
     accent: "#3aff7a",
-    stats: { hp: 110, speed: 236, fireRate: 3.2, damage: 38, range: 150 },
+    stats: { hp: 110, speed: 236, fireRate: 3.2, damage: 52, range: 190 },
     weapon: "melee",
     skill: {
       name: "Phase Step",
@@ -99,7 +99,7 @@ export const MECHS: MechDef[] = [
     unlockCost: 2000,
     color: "#2d6b4a",
     accent: "#8ae0ff",
-    stats: { hp: 118, speed: 220, fireRate: 4.2, damage: 14, range: 380 },
+    stats: { hp: 118, speed: 220, fireRate: 4.2, damage: 20, range: 400 },
     weapon: "fang",
     skill: {
       name: "Fang Orbit",
@@ -141,7 +141,7 @@ export const MECHS: MechDef[] = [
     unlockCost: 3200,
     color: "#5c5a48",
     accent: "#7ae070",
-    stats: { hp: 132, speed: 182, fireRate: 1.6, damage: 30, range: 420 },
+    stats: { hp: 132, speed: 182, fireRate: 1.6, damage: 36, range: 420 },
     weapon: "mortar",
     skill: {
       name: "Mine Fan",
@@ -162,7 +162,7 @@ export const MECHS: MechDef[] = [
     unlockCost: 4000,
     color: "#f0ece0",
     accent: "#5ae0ff",
-    stats: { hp: 128, speed: 200, fireRate: 2.8, damage: 24, range: 260 },
+    stats: { hp: 128, speed: 200, fireRate: 2.8, damage: 28, range: 300 },
     weapon: "lance",
     skill: {
       name: "Sanctum",
@@ -186,7 +186,7 @@ export const MECHS: MechDef[] = [
     unlockCost: 0,
     color: "#e8dcc0",
     accent: "#ffb347",
-    stats: { hp: 104, speed: 222, fireRate: 2.6, damage: 13, range: 400 },
+    stats: { hp: 104, speed: 222, fireRate: 2.6, damage: 19, range: 400 },
     weapon: "mote",
     skill: {
       name: "Lure Lamp",

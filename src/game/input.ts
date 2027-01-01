@@ -6,6 +6,8 @@ export type Actions = {
   aimX: number;
   aimY: number;
   skill: boolean;
+  /** Dash pressed this step (tap on the aim side, Shift, pad LB/LT). */
+  dash: boolean;
   pause: boolean;
   /** Squad order issued this step (button tap, 1/2/3, or pad X/Y/B), else null. */
   squad: SquadOrder | null;
@@ -78,11 +80,13 @@ export class GameInput {
   private padRight = { x: 0, y: 0 };
   skillTap = false;
   pauseTap = false;
+  dashTap = false;
   /** Set by the squad buttons / number keys; consumed by the next sample(). */
   squadTap: SquadOrder | null = null;
   private padSquadPrev: boolean[] = [];
   private prevSkill = false;
   private prevPause = false;
+  private prevDash = false;
   private attached: HTMLElement | null = null;
   private unbind: (() => void) | null = null;
 
@@ -194,6 +198,7 @@ export class GameInput {
     mx += this.leftStick.x;
     my += this.leftStick.y;
 
+    let padDash = false;
     this.padRight.x = 0;
     this.padRight.y = 0;
     const pads = typeof navigator !== "undefined" ? navigator.getGamepads?.() : [];
@@ -209,6 +214,7 @@ export class GameInput {
         this.padRight.y += rs.y;
         if (p.buttons[0]?.pressed || p.buttons[7]?.pressed) this.skillTap = true;
         if (p.buttons[9]?.pressed) this.pauseTap = true;
+        if (p.buttons[4]?.pressed || p.buttons[6]?.pressed) padDash = true;
         for (const bi of [1, 2, 3]) {
           const down = !!p.buttons[bi]?.pressed;
           const order = orderForPadButton(bi);
@@ -224,7 +230,11 @@ export class GameInput {
       my /= m;
     }
 
-    const skillHeld = k.has("Space") || k.has("ShiftLeft") || k.has("ShiftRight");
+    const skillHeld = k.has("Space");
+    const dashHeld = padDash || k.has("ShiftLeft") || k.has("ShiftRight");
+    const dash = this.dashTap || (dashHeld && !this.prevDash);
+    this.prevDash = dashHeld;
+    this.dashTap = false;
     const pauseHeld = k.has("Escape") || k.has("KeyP");
     const skill = (!this.prevSkill && (skillHeld || this.skillTap)) || false;
     const pause = (!this.prevPause && (pauseHeld || this.pauseTap)) || false;
@@ -246,6 +256,7 @@ export class GameInput {
       hasAim: hasStickAim || this.pointer.over,
       stickAim: hasStickAim,
       skill,
+      dash,
       pause,
       squad,
     };

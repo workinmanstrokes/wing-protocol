@@ -3,6 +3,7 @@ const KEY = "wing-protocol-haptics";
 
 const PATTERNS = {
   skill: [12],
+  dash: [10],
   level: [18],
   hurt: [35],
   overdrive: [14, 30, 14],

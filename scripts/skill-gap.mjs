@@ -1,9 +1,11 @@
 /**
  * Skill-gap check: does playing well beat playing badly? Runs the dev build with
  * three pilots (idle, random, dodge) and prints how long each lasts and how it scores.
- * The dev server must be running.
+ * The dev server must be running. Runs are fast-forwarded (a 5-minute sortie takes
+ * seconds) unless a screenshot folder is given, which plays them in real time.
  *
  *   CHROMIUM_PATH=/usr/bin/google-chrome node scripts/skill-gap.mjs [first|sortie] [runs] [shot-dir]
+ *   MECH=forge STYLES=dodge node scripts/skill-gap.mjs sortie 6
  */
 import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
@@ -19,17 +21,25 @@ const browser = await chromium.launch({
 });
 
 /** Runs in the page: one steering decision every 100 ms, about a human's reaction rate. */
-function startPilot({ style, perks }) {
+function startPilot({ style, perks, fast }) {
   const KEYS = [["KeyD", 1, 0], ["KeyA", -1, 0], ["KeyS", 0, 1], ["KeyW", 0, -1]];
   let randomDir = 0;
   let n = 0;
   let last = [1, 0];
-  const log = (window.__log = { hp: [], levels: [], maxMobs: 0, state: null });
-  window.__pilot = setInterval(() => {
+  const log = (window.__log = { hp: [], seen: [], levels: [], maxMobs: 0, state: null, bossT: {} });
+  const decide = () => {
     const t = window.__controlsTest;
     if (!t?.state) return;
     const s = t.state();
     log.state = s;
+    if (s.boss) log.bossT[s.boss] = Math.round(((log.bossT[s.boss] ?? 0) + 0.1) * 10) / 10;
+    if (s.leveling && fast) {
+      const pool = [...t.offered()];
+      const order = (id) => perks.indexOf(id) + 1 || 99;
+      if (log.levels.length < s.level - 1) log.levels.push(Math.round(s.time));
+      t.pick(style === "dodge" ? pool.sort((a, b) => order(a) - order(b))[0] : pool[0]);
+      return;
+    }
     if (s.leveling) {
       const cards = [...document.querySelectorAll("[data-perk]")];
       if (!cards.length) return;
@@ -39,12 +49,15 @@ function startPilot({ style, perks }) {
       return;
     }
     const sec = Math.floor(s.time / 10);
-    if (log.hp.length <= sec) log.hp.push(Math.round((s.hp / s.maxHp) * 100));
+    if (log.hp.length <= sec) {
+      log.hp.push(Math.round((s.hp / s.maxHp) * 100));
+      log.seen.push(s.seen);
+    }
     log.maxMobs = Math.max(log.maxMobs, s.mobs);
     if (style === "idle") return;
     if (style === "random") {
       if (n++ % 4 === 0) randomDir = Math.floor(Math.random() * 4);
-      t.setKeys([KEYS[randomDir][0]]);
+      t.setKeys(Math.random() < 0.05 ? [KEYS[randomDir][0], "ShiftLeft"] : [KEYS[randomDir][0]]);
       return;
     }
     const w = t.threats();
@@ -83,10 +96,28 @@ function startPilot({ style, perks }) {
       }
     }
     last = dir;
+    // dash out when every direction is bad, the way a pressed player does
+    const panic = best < -3.5 && s.dashCd <= 0;
     const keys = KEYS.filter(([, kx, ky]) => dir[0] * kx + dir[1] * ky > 0.38).map(([k]) => k);
+    if (panic) keys.push("ShiftLeft");
     if (s.skillCd <= 0 && w.mobs.length > 2) keys.push("Space");
     t.setKeys(keys);
-  }, 100);
+  };
+  if (!fast) {
+    setInterval(decide, 100);
+    return;
+  }
+  const t = window.__controlsTest;
+  t.hold(true);
+  const chunk = () => {
+    for (let i = 0; i < 60; i++) {
+      decide();
+      if (log.state.over) return;
+      t.tick(6);
+    }
+    setTimeout(chunk, 0);
+  };
+  chunk();
 }
 
 async function play(style, run) {
@@ -94,13 +125,14 @@ async function play(style, run) {
   const page = await ctx.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.addInitScript(() => localStorage.setItem("wp-controls-briefed-2", "1"));
+  await page.addInitScript(() => localStorage.setItem("wp-controls-briefed-3", "1"));
+  if (process.env.MECH) await page.addInitScript((m) => (window.__forceMech = m), process.env.MECH);
   await page.goto(url, { waitUntil: "load" });
   await page.waitForTimeout(2500);
   await page.click(`[data-mode="${mode}"]`);
   await page.getByRole("button", { name: /^deploy/i }).first().click();
   await page.waitForFunction(() => window.__controlsTest?.threats);
-  await page.evaluate(startPilot, { style, perks: PERK_ORDER });
+  await page.evaluate(startPilot, { style, perks: PERK_ORDER, fast: !shots });
   const until = Date.now() + (mode === "first" ? 150 : 520) * 1000;
   let shot = 6;
   while (Date.now() < until && !(await page.locator('[data-testid="results"]').count())) {
@@ -125,13 +157,16 @@ async function play(style, run) {
     levelAt: log.levels.slice(0, 6).join(" "),
     maxMobs: log.maxMobs,
     uplinks: log.state?.uplinks,
+    grazes: log.state?.grazes,
+    seen: log.seen.join(" "),
+    bossT: log.bossT,
     evo: (log.state?.evo ?? []).join(" "),
     errors: errors.length,
   };
 }
 
 const jobs = [];
-for (let r = 0; r < Number(runs); r++) for (const style of ["idle", "random", "dodge"]) jobs.push([style, r]);
+for (let r = 0; r < Number(runs); r++) for (const style of (process.env.STYLES ?? "idle,random,dodge").split(",")) jobs.push([style, r]);
 const rows = [];
 await Promise.all(
   Array.from({ length: 3 }, async () => {
@@ -140,4 +175,9 @@ await Promise.all(
 );
 rows.sort((a, b) => a.style.localeCompare(b.style));
 for (const r of rows) console.log(JSON.stringify(r));
+for (const style of new Set(rows.map((r) => r.style))) {
+  const of = rows.filter((r) => r.style === style);
+  const mid = (k) => of.map((r) => r[k]).sort((a, b) => a - b)[Math.floor(of.length / 2)];
+  console.log(`${style}: won ${of.filter((r) => r.won).length}/${of.length}, median ${mid("time")}s, ${mid("kills")} kills, level ${mid("level")}`);
+}
 await browser.close();

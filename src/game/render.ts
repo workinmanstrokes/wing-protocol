@@ -311,12 +311,13 @@ export class BloomLayer {
     this.half.width = Math.max(1, Math.ceil(this.c.width / 2));
     this.half.height = Math.max(1, Math.ceil(this.c.height / 2));
   }
-  begin(camX: number, camY: number) {
+  begin(camX: number, camY: number, zoom = 1) {
     const ctx = this.ctx;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = "source-over";
     ctx.clearRect(0, 0, this.c.width, this.c.height);
-    ctx.setTransform(this.k, 0, 0, this.k, (this.w / 2 - camX) * this.k, (this.h / 2 - camY) * this.k);
+    const s = this.k * zoom;
+    ctx.setTransform(s, 0, 0, s, (this.w / 2 - camX * zoom) * this.k, (this.h / 2 - camY * zoom) * this.k);
     ctx.globalCompositeOperation = "lighter";
   }
   light(x: number, y: number, r: number, color: string, a = 1) {
