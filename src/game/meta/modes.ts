@@ -3,9 +3,21 @@
  * which sector it uses, how tough enemies are and which bosses appear. Pure.
  */
 import type { GearMods, Reward } from "../types";
+import type { TrashKind } from "../sector-balance.ts";
 
 export type ModeId = "sortie" | "tower" | "elite" | "rush";
 export type BossKind = "titan" | "ace" | "warden";
+
+/** An authored group of hostiles in an unscripted run. */
+export interface WaveBeat {
+  t: number;
+  kind: TrashKind;
+  n: number;
+  /** ring: all round the player. flank: one side, shoulder to shoulder. */
+  form: "ring" | "flank";
+  elite?: string;
+  say?: string;
+}
 
 export interface RunConfig {
   mode: ModeId;
@@ -34,6 +46,7 @@ export interface RunConfig {
   /** Tower carries hull between floors. */
   startHpFrac: number;
   rewardMult: number;
+  waves?: WaveBeat[];
 }
 
 export const BASE_CONFIG: RunConfig = {
@@ -61,6 +74,21 @@ export function sortieConfig(): RunConfig {
 }
 
 /**
+ * First Sortie's minute, authored: each beat introduces one threat, then the
+ * last ten seconds throw all of them at once.
+ */
+export const FIRST_SORTIE_WAVES: WaveBeat[] = [
+  { t: 5, kind: "swarm", n: 5, form: "flank" },
+  { t: 13, kind: "walker", n: 3, form: "flank", say: "GUNNERS · KEEP MOVING" },
+  { t: 22, kind: "swarm", n: 12, form: "ring", say: "SURROUNDED · BREAK OUT" },
+  { t: 31, kind: "charger", n: 2, form: "flank", say: "CHARGERS · SIDESTEP" },
+  { t: 39, kind: "walker", n: 4, form: "ring" },
+  { t: 45, kind: "walker", n: 1, form: "flank", elite: "swift", say: "ELITE SIGNAL" },
+  { t: 51, kind: "swarm", n: 14, form: "ring", say: "EXTRACTION INBOUND · HOLD ON" },
+  { t: 53, kind: "charger", n: 2, form: "flank" },
+];
+
+/**
  * First Sortie — the named 60-second core loop (Game Test Lab / VEX 229).
  * One goal (survive until the extraction timer hits zero), one threat (the
  * machine horde), one win state and one lose state, instant restart.
@@ -77,8 +105,9 @@ export function firstSortieConfig(): RunConfig {
     sector: 0,
     scripted: false,
     intensity0: 0,
-    spawnRate: 0.9,
+    spawnRate: 1,
     rewardMult: 0.5,
+    waves: FIRST_SORTIE_WAVES,
   };
 }
 

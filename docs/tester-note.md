@@ -9,7 +9,7 @@ reviewed without inference (VEX, 4.8/10, grade D). Deeper detail:
 
 **Wing Protocol — Mech Sortie Shooter**, Android app ID
 `com.diddlerrr.wingprotocol`, repo `workinmanstrokes/wing-protocol`
-(branch `master`), version `0.1.0`, build identity `v0.1.0+<short commit>`
+(branch `master`), version `0.2.0`, build identity `v0.2.0+<short commit>`
 (build stamp is shown in-game). The live game is the TanStack Start /
 React / Capacitor app at the repo root. It is **not** Wingforce Protocol,
 WingMan Protocol, Wing API, Wings.io, Wing Commander, or Wingpath, and the
@@ -118,3 +118,18 @@ phone-fit/HUD polish pass (PR #33). This update adds: this tester note,
 the agent stale-key fallback + `clearAgentKeys()` + agent squad orders
 with tests, and canonical naming in the README, page title, and PWA
 manifest. No modes or gameplay balance changed in this update.
+
+## What changed in 0.2.0
+
+Gameplay pass. Measured with `node scripts/skill-gap.mjs` (idle, random and dodging pilots).
+
+- **Standing still loses.** Artillery ranges a parked mech (`src/game/anti-camp.ts`). Holding an uplink is exempt.
+- **First Sortie is authored** (`FIRST_SORTIE_WAVES`): gunners, a surround, chargers, an elite, then a last rush.
+- **Upgrades start sooner**, with a wider early gem pull and a shorter opening XP curve.
+- **Upgrade cards** show icons, ranks and the evolution each perk feeds.
+- **Overdrive is earned** by kills and drained by hits; it used to run almost all the time.
+- **Gunners lead every other shot.** Straight lines are no longer safe.
+- **Fixed:** enemies above the camera were pinned into a wall under the top readout.
+- Boss hull bar, knockback, longer hit flash, elite and multi-kill hit-stop, vibration (with a toggle), and a
+  short destruction or extraction moment before the results.
+- The first-run briefing freezes the fight. Fonts ship with the game, so they work offline.

@@ -22,7 +22,7 @@ export const SECTOR1_CAP = 12;
 
 /**
  * How many non-boss hulls may be alive at once.
- * Sector 1 ramps from 5 to a hard 12. The surge flag does not raise it, and
+ * Sector 1 ramps from 7 to a hard 12. The surge flag does not raise it, and
  * scripted elites must promote a hull already on the field once it is full.
  * Later sectors stay high enough that the cap does not change their fights.
  */
@@ -30,7 +30,7 @@ export function aliveCap(sector: number, time: number, _surging = false): number
   if (sector > 0) return 96;
   const u = Math.min(1, Math.max(0, time / 100));
   const s = u * u * (3 - 2 * u);
-  return Math.min(SECTOR1_CAP, Math.round(5 + s * 7));
+  return Math.min(SECTOR1_CAP, Math.round(7 + s * 5));
 }
 
 /** Seconds between trash spawns, before the pace multiplier. */
@@ -38,7 +38,7 @@ export function baseSpawnInterval(intensity: number, sector: number): number {
   const raw = Math.max(0.12, 0.85 - intensity * 0.68);
   if (sector > 0) return raw;
   // Sector 1 opens slower and never snaps to the late-run floor.
-  return Math.max(0.48, raw * 1.22);
+  return Math.max(0.48, raw * 1.1);
 }
 
 /**
@@ -47,8 +47,8 @@ export function baseSpawnInterval(intensity: number, sector: number): number {
  */
 export function trashKind(sector: number, time: number, _progress: number, roll: number): TrashKind {
   if (sector <= 0) {
-    if (time < 32) return "drone";
-    if (time < 58) return roll < 0.2 ? "walker" : "drone";
+    if (time < 22) return "drone";
+    if (time < 58) return roll < 0.22 ? "walker" : "drone";
     if (time < 78) return roll < 0.08 ? "swarm" : roll < 0.32 ? "walker" : "drone";
     return roll < 0.1 ? "swarm" : roll < 0.16 ? "charger" : roll < 0.4 ? "walker" : "drone";
   }
@@ -84,12 +84,18 @@ export function randomEliteChance(sector: number, progress: number): number {
 
 /**
  * Incoming-damage multiplier. Sector 1 starts gentler and eases back toward
- * full by the titan, so the boss still matters. Later sectors are unchanged.
+ * full by the titan, so the boss still matters. Sectors 2 and 3 hit harder than
+ * face value, because a pilot arrives there with a stack of upgrades.
  */
 export function sectorIncomingMul(sector: number, time: number): number {
-  if (sector > 0) return 1;
+  if (sector > 0) return sector === 1 ? 1.2 : 1.4;
   const u = Math.min(1, Math.max(0, time / 100));
   return 0.76 + u * 0.12;
+}
+
+/** Hull multiplier for trash, for the same reason. Bosses keep their own numbers. */
+export function sectorHullMul(sector: number): number {
+  return sector <= 0 ? 1 : sector === 1 ? 1.25 : 1.6;
 }
 
 /** How hard a scripted surge multiplies the spawn interval. */

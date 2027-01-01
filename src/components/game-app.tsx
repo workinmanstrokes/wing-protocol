@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
-import { Crosshair, Expand, Pause, Play, PlayCircle, Shield, Volume2, VolumeX } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Crosshair, Expand, Move, Pause, Play, PlayCircle, Shield, Volume2, VolumeX, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Combat } from "@/game/combat";
-import { MECH_MAP, PERK_MAP } from "@/game/data";
+import { MECH_MAP, PERK_MAP, evolutionFor } from "@/game/data";
+import { PerkIcon } from "@/components/perk-icon";
 import { gameAudio } from "@/game/audio";
 import { GameInput } from "@/game/input";
 import { SQUAD_ORDERS, type SquadOrder } from "@/game/squad";
@@ -34,7 +35,7 @@ import type { HudState, MechId, PerkId, RunResult } from "@/game/types";
 import { MainMenu, type MenuTab } from "@/components/menu/main-menu";
 import { MenuBackground } from "@/components/menu/menu-bg";
 import type { StartSpec } from "@/components/menu/play-tab";
-import { AimAssistToggle, AudioSettings, GraphicsToggle } from "@/components/menu/settings";
+import { AimAssistToggle, AudioSettings, GraphicsToggle, HapticsToggle } from "@/components/menu/settings";
 import { Eyebrow, MechPortrait, RewardLine, rarityClass, useSave } from "@/components/menu/shared";
 import { BuildStamp } from "@/components/build-stamp";
 
@@ -77,6 +78,8 @@ export function GameApp() {
   const [tab, setTab] = useState<MenuTab>("play");
   const [hud, setHud] = useState<HudState | null>(null);
   const [choices, setChoices] = useState<PerkId[] | null>(null);
+  const [owned, setOwned] = useState<Partial<Record<PerkId, number>>>({});
+  const holdCombat = useCallback((v: boolean) => combatRef.current?.hold(v), []);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [muted, setMuted] = useState(false);
   const [run, setRun] = useState<Run | null>(null);
@@ -225,8 +228,14 @@ export function GameApp() {
       getSave(),
       {
         onHud: setHud,
-        onLevelUp: (c) => setChoices(c),
-        onOver: (r) => onOverRef.current(r),
+        onLevelUp: (c, have) => {
+          setOwned(have);
+          setChoices(c);
+        },
+        onOver: (r) => {
+          setChoices(null);
+          onOverRef.current(r);
+        },
       },
       cfg,
     );
@@ -289,9 +298,11 @@ export function GameApp() {
           />
           <TouchPad input={inputRef.current} hud={hud} mechId={save.selected} />
           <SquadBar input={inputRef.current} hud={hud} />
-          <ControlsBrief />
-          {choices && (
+          <ControlsBrief key={runId} onHold={holdCombat} />
+          {choices && !hud?.over && (
             <LevelUp
+              key={`${hud?.level}-${choices.join()}`}
+              owned={owned}
               choices={choices}
               onPick={(id) => {
                 // clear first: choosePerk may immediately queue the next level-up
@@ -300,7 +311,7 @@ export function GameApp() {
               }}
             />
           )}
-          {hud?.paused && !choices && (
+          {hud?.paused && !choices && !hud.over && (
             <PauseMenu
               muted={muted}
               setMuted={setMuted}
@@ -469,12 +480,35 @@ function HudOverlay({
           </p>
         </div>
       </div>
+      {hud?.boss && (
+        <div
+          data-testid="boss-bar"
+          className="absolute left-3 right-32 top-[7.9rem] z-10 landscape:right-auto landscape:top-[6.4rem] landscape:w-[min(260px,30vw)]"
+        >
+          <div className="flex items-baseline justify-between font-display text-xs font-bold uppercase leading-none tracking-[0.18em]">
+            <span className="text-[#ff8a6a]">{hud.boss.name}</span>
+            <span className="text-muted">Phase {hud.boss.phase}</span>
+          </div>
+          <div className="mt-1 h-2 overflow-hidden rounded-full bg-black/70 ring-1 ring-[#ff8a6a]/40">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-[#ff3a2a] to-[#ff8a5c] transition-[width] duration-150"
+              style={{ width: `${hud.boss.frac * 100}%` }}
+            />
+          </div>
+        </div>
+      )}
       {(hud?.combo ?? 0) >= 3 && (
         <p
           data-testid="combo-popup"
-          className="absolute top-[10.25rem] left-1/2 z-10 -translate-x-1/2 rounded-full border border-accent/50 bg-[#12141c]/90 px-3 py-1 font-display text-xs font-semibold uppercase tracking-[0.18em] text-accent shadow-[0_8px_24px_rgba(0,0,0,0.45)] landscape:top-[8.25rem] landscape:left-[40%]"
+          className="absolute top-[10.25rem] left-1/2 z-10 -translate-x-1/2 overflow-hidden rounded-full border border-accent/50 bg-[#12141c]/90 px-3 py-1 font-display text-xs font-semibold uppercase tracking-[0.18em] text-accent shadow-[0_8px_24px_rgba(0,0,0,0.45)] landscape:top-[8.25rem] landscape:left-[40%]"
         >
-          {hud?.combo}× combo
+          {/* fills gold toward the next overdrive */}
+          <span
+            aria-hidden
+            className="absolute inset-y-0 left-0 bg-[#e8c84a]/30 transition-[width] duration-150"
+            style={{ width: `${((hud?.overdrive ?? 0) > 0 ? 1 : (hud?.overdriveCharge ?? 0)) * 100}%` }}
+          />
+          <span className="relative">{hud?.combo}× combo</span>
         </p>
       )}
       <div className="pointer-events-auto absolute right-3 top-3 flex gap-1.5 sm:right-4">
@@ -721,15 +755,25 @@ function SquadBar({ input, hud }: { input: GameInput; hud: HudState | null }) {
   );
 }
 
-function ControlsBrief() {
+const BRIEF: { icon: typeof Crosshair; title: string; text: string }[] = [
+  { icon: Move, title: "Keep moving", text: "Left thumb. Park and artillery finds you." },
+  { icon: Crosshair, title: "Guns fire themselves", text: "Drag your right thumb to aim your own shots." },
+  { icon: Zap, title: "Tap Skill when its ring fills", text: "Kills charge Overdrive. Taking a hit drains it." },
+];
+
+/** First-run card. The fight is frozen until it is dismissed. */
+function ControlsBrief({ onHold }: { onHold: (v: boolean) => void }) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
+    let first = true;
     try {
-      setOpen(localStorage.getItem("wp-controls-briefed-2") !== "1");
+      first = localStorage.getItem("wp-controls-briefed-2") !== "1";
     } catch {
-      setOpen(true);
+      /* private mode */
     }
-  }, []);
+    setOpen(first);
+    onHold(first);
+  }, [onHold]);
   if (!open) return null;
   const dismiss = () => {
     try {
@@ -738,44 +782,100 @@ function ControlsBrief() {
       /* private mode */
     }
     setOpen(false);
+    onHold(false);
   };
   return (
-    <div
-      className="pointer-events-auto absolute left-1/2 top-24 z-20 w-[min(22rem,calc(100%-1.5rem))] -translate-x-1/2 rounded-xl border border-border bg-surface/95 p-3 landscape:top-[4.75rem]"
-      data-testid="controls-brief"
-    >
-      <p className="font-display text-sm font-semibold">How to move</p>
-      <p className="mt-1 text-sm leading-relaxed text-muted">
-        Left thumb moves. Your guns fire on their own and lock onto the nearest threat; drag the right thumb to aim yourself. Tap Skill when its ring is full. Your two wingmen follow the Focus, Spread and Regroup buttons. Keyboard: WASD, mouse, Space, 1 2 3.
-      </p>
-      <button type="button" onClick={dismiss} className="mt-2 min-h-11 w-full rounded-lg bg-accent font-bold text-accent-fg">
-        Got it
-      </button>
+    <div className="pointer-events-auto absolute inset-0 z-20 grid place-items-center bg-bg/60 p-4" data-testid="controls-brief">
+      <div className="w-full max-w-sm rounded-xl border border-border bg-surface p-5">
+        <ul className="space-y-4">
+          {BRIEF.map(({ icon: Icon, title, text }) => (
+            <li key={title} className="flex items-center gap-3">
+              <span className="grid size-11 shrink-0 place-items-center rounded-lg border border-squad/40 bg-squad/10 text-squad">
+                <Icon className="size-5" aria-hidden />
+              </span>
+              <span>
+                <span className="block font-display text-lg font-semibold leading-tight">{title}</span>
+                <span className="block text-sm leading-snug text-muted">{text}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+        <button type="button" onClick={dismiss} className="mt-5 min-h-12 w-full rounded-lg bg-accent font-bold text-accent-fg">
+          Got it
+        </button>
+      </div>
     </div>
   );
 }
 
-function LevelUp({ choices, onPick }: { choices: PerkId[]; onPick: (id: PerkId) => void }) {
+function LevelUp({
+  choices,
+  owned,
+  onPick,
+}: {
+  choices: PerkId[];
+  owned: Partial<Record<PerkId, number>>;
+  onPick: (id: PerkId) => void;
+}) {
+  // the cards arrive mid-fight: ignore taps that were already on their way to the sticks
+  const shownAt = useRef(performance.now());
   return (
     <div className="absolute inset-0 z-10 grid place-items-center overflow-y-auto bg-bg/80 p-4 backdrop-blur-sm landscape:p-3">
       <div className="w-full max-w-3xl">
-        <p className="text-center font-display text-[11px] font-semibold uppercase tracking-[0.28em] text-accent">
-          Protocol upgrade
-        </p>
-        <h2 className="mb-4 text-center font-display text-3xl font-semibold landscape:mb-3 landscape:text-2xl">Choose a perk</h2>
+        <h2 className="mb-4 text-center font-display text-3xl font-semibold landscape:mb-3 landscape:text-2xl">Choose an upgrade</h2>
         <div className="grid gap-3 sm:grid-cols-3">
           {choices.map((id) => {
             const p = PERK_MAP[id];
+            const rank = owned[id] ?? 0;
+            const evo = evolutionFor(id, owned);
+            const completes = !!evo?.completes;
             return (
               <button
                 key={id}
                 type="button"
                 data-perk={id}
-                onClick={() => onPick(id)}
-                className="min-h-24 rounded-xl border border-border bg-gradient-to-b from-elevated to-surface p-4 text-left shadow-[0_10px_30px_rgba(0,0,0,0.4)] transition-colors hover:border-accent active:border-accent sm:min-h-28 sm:p-5"
+                onClick={() => {
+                  if (performance.now() - shownAt.current < 300) return;
+                  onPick(id);
+                }}
+                className={cn(
+                  "min-h-24 rounded-xl border bg-gradient-to-b from-elevated to-surface p-4 text-left transition-colors active:border-accent sm:min-h-28",
+                  completes ? "border-[#ffd166] shadow-[0_0_24px_rgba(255,209,102,0.25)]" : "border-border hover:border-accent",
+                )}
               >
-                <h3 className="font-display text-xl font-semibold">{p.name}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-muted">{p.desc}</p>
+                <span className="flex items-start gap-3">
+                  <span
+                    className={cn(
+                      "grid size-12 shrink-0 place-items-center rounded-lg border",
+                      completes ? "border-[#ffd166]/60 bg-[#ffd166]/15 text-[#ffd166]" : "border-squad/35 bg-squad/10 text-squad",
+                    )}
+                  >
+                    <PerkIcon id={id} className="size-6" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="font-display text-xl font-semibold leading-tight">{p.name}</span>
+                      <span className="flex shrink-0 gap-1" role="img" aria-label={`Rank ${rank + 1} of ${p.max}`}>
+                        {Array.from({ length: p.max }, (_, i) => (
+                          <span
+                            key={i}
+                            className={cn("size-2 rounded-full", i < rank ? "bg-squad" : i === rank ? "bg-squad/45 ring-1 ring-squad" : "bg-fg/15")}
+                          />
+                        ))}
+                      </span>
+                    </span>
+                    <span className="mt-1 block text-sm leading-snug text-muted">{p.desc}</span>
+                  </span>
+                </span>
+                {evo && !evo.owned && (
+                  <span
+                    data-testid="evo-hint"
+                    className={cn("mt-3 block border-t border-border pt-2 text-xs leading-snug", completes ? "text-[#ffd166]" : "text-muted")}
+                  >
+                    <span className="font-semibold text-[#ffd166]">{completes ? `Evolves now: ${evo.evo.name}. ` : `${evo.evo.name}: `}</span>
+                    {completes ? evo.evo.desc : evo.parts.map((x) => `${PERK_MAP[x.perk].name} ${x.have}/${x.need}`).join(" + ")}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -804,6 +904,7 @@ function PauseMenu({
         <AudioSettings className="mt-5" muted={muted} setMuted={setMuted} />
         <GraphicsToggle className="mt-4" />
         <AimAssistToggle className="mt-4" />
+        <HapticsToggle className="mt-4" />
         <div className="mt-5 flex flex-col gap-2">
           <Button onClick={onResume}>Resume</Button>
           <Button variant="secondary" onClick={onQuit}>

@@ -8,7 +8,7 @@ import { PlayTab, type StartSpec } from "./play-tab";
 import { HangarTab } from "./hangar-tab";
 import { StoreTab } from "./store-tab";
 import { PilotsTab } from "./pilots-tab";
-import { AimAssistToggle, AudioSettings, GraphicsToggle } from "./settings";
+import { AimAssistToggle, AudioSettings, GraphicsToggle, HapticsToggle } from "./settings";
 import { Modal, useSave } from "./shared";
 import { BuildStamp } from "@/components/build-stamp";
 
@@ -109,6 +109,7 @@ export function MainMenu({
           <AudioSettings className="mt-4" muted={muted} setMuted={setMuted} />
           <GraphicsToggle className="mt-4" />
           <AimAssistToggle className="mt-4" />
+          <HapticsToggle className="mt-4" />
           <p className="mt-4 text-xs text-muted">
             Desktop: WASD move, mouse aims, auto-fire, Space for skill. Phone: left thumb moves, right thumb aims, Skill button above the aim stick.
           </p>

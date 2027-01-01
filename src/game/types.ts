@@ -202,6 +202,12 @@ export interface HudState {
   leveling: boolean;
   combo: number;
   overdrive: number;
+  /** 0..1 charge toward the next overdrive. */
+  overdriveCharge: number;
+  /** Boss on the field, or null. */
+  boss: { name: string; frac: number; phase: number } | null;
+  /** The run has ended and its last moment is playing out. */
+  over: boolean;
   /** Current squad order (wingmen). */
   squad: SquadOrder;
   /** True early in a run until the player issues their first order: the HUD pulses the buttons. */

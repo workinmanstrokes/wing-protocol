@@ -279,6 +279,35 @@ export const PERK_MAP: Record<PerkId, PerkDef> = Object.fromEntries(
   PERKS.map((p) => [p.id, p]),
 ) as Record<PerkId, PerkDef>;
 
+export interface EvolutionDef {
+  id: string;
+  name: string;
+  need: Partial<Record<PerkId, number>>;
+  desc: string;
+}
+
+/** Two perks at rank 2 fuse into an evolution. Shown on the perk cards. */
+export const EVOLUTIONS: EvolutionDef[] = [
+  { id: "railstorm", name: "Railstorm", need: { pierce: 2, fork: 2 }, desc: "Shots pierce +2 and hit 25% harder." },
+  { id: "nova", name: "Nova Rounds", need: { explosive: 2, crit: 2 }, desc: "Crits detonate in a wide blast." },
+  { id: "hive", name: "Hive Swarm", need: { drone: 2, overclock: 2 }, desc: "+2 drones with homing fire." },
+  { id: "bloodline", name: "Bloodline Reactor", need: { vampire: 2, repair: 2 }, desc: "Siphon x2, kills drop repair cells." },
+  { id: "tempest", name: "Tempest Field", need: { static: 2, haste: 2 }, desc: "Static field doubles in size and power." },
+];
+
+/** The evolution a perk feeds (each perk feeds at most one), with progress after taking `taken` more ranks. */
+export function evolutionFor(id: PerkId, owned: Partial<Record<PerkId, number>>, taken = 1) {
+  const evo = EVOLUTIONS.find((e) => e.need[id] !== undefined);
+  if (!evo) return null;
+  const parts = (Object.entries(evo.need) as [PerkId, number][]).map(([perk, need]) => ({
+    perk,
+    need,
+    have: Math.min(need, (owned[perk] ?? 0) + (perk === id ? taken : 0)),
+  }));
+  const before = parts.every((p) => (owned[p.perk] ?? 0) >= p.need);
+  return { evo, parts, completes: !before && parts.every((p) => p.have >= p.need), owned: before };
+}
+
 const RARITY_WEIGHT = [
   { r: "common" as const, w: 54 },
   { r: "rare" as const, w: 28 },
@@ -305,5 +334,7 @@ export function rollGear(rng: () => number, floor?: Rarity): GearItem {
 }
 
 export function xpForLevel(level: number): number {
-  return Math.round(10 + level * 7 + level * level * 0.35);
+  // the first upgrades come fast so a run starts changing within seconds
+  const opening = [6, 12, 20, 30][level - 1];
+  return opening ?? Math.round(10 + level * 7 + level * level * 0.35);
 }

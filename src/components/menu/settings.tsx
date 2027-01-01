@@ -3,6 +3,7 @@ import { getQualityPref, setQualityPref, type QualityPref } from "@/game/render"
 import { getAimAssistPref, setAimAssistPref, type AimAssistPref } from "@/game/aim";
 import { Volume2, VolumeX } from "lucide-react";
 import { gameAudio } from "@/game/audio";
+import { buzz, getHaptics, hapticsSupported, setHaptics } from "@/game/haptics";
 import { cn } from "@/lib/utils";
 
 export function GraphicsToggle({ className }: { className?: string }) {
@@ -39,6 +40,39 @@ export function GraphicsToggle({ className }: { className?: string }) {
         ))}
       </div>
       <p className="mt-1 text-[11px] text-muted">Auto starts on High and drops to Low if the frame rate dips.</p>
+    </div>
+  );
+}
+
+/** Vibration on/off. Hidden on devices that cannot vibrate. */
+export function HapticsToggle({ className }: { className?: string }) {
+  const [shown, setShown] = useState(false);
+  const [on, setOn] = useState(true);
+  useEffect(() => {
+    setShown(hapticsSupported() && window.matchMedia("(pointer: coarse)").matches);
+    setOn(getHaptics());
+  }, []);
+  if (!shown) return null;
+  return (
+    <div className={cn("flex items-center justify-between", className)}>
+      <p className="text-[11px] uppercase tracking-wider text-muted">Vibration</p>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        aria-label="Vibration"
+        onClick={() => {
+          setHaptics(!on);
+          setOn(!on);
+          buzz("level");
+        }}
+        className={cn(
+          "min-h-11 min-w-16 rounded-md border px-3 text-sm font-semibold",
+          on ? "border-accent text-fg" : "border-border text-muted",
+        )}
+      >
+        {on ? "On" : "Off"}
+      </button>
     </div>
   );
 }
